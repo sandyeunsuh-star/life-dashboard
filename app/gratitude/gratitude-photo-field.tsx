@@ -1,5 +1,6 @@
 "use client";
 
+import imageCompression from "browser-image-compression";
 import { ImagePlus, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +23,8 @@ export function GratitudePhotoField({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [blobPreview, setBlobPreview] = useState<string | null>(null);
+  const [converting, setConverting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!pendingFile) {
@@ -35,13 +38,7 @@ export function GratitudePhotoField({
 
   const previewSrc = blobPreview ?? photoUrl;
 
-  const applyFile = useCallback(
-    (file: File) => {
-      if (!file.type.startsWith("image/")) return;
-      onPendingFileChange(file);
-    },
-    [onPendingFileChange],
-  );
+  const applyFile = useCallback(async (file: File) => { if (!file.type.startsWith("image/") && !/\.(heic|heif|jpg|jpeg|png|webp|gif)$/i.test(file.name)) return; let src = file; if (/heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) { try { const { heicTo } = await import("heic-to"); const b = await heicTo({ blob: file, type: "image/jpeg", quality: 0.9 }); src = new File([b], file.name.replace(/\.(heic|heif)$/i, ".jpg"), { type: "image/jpeg" }); } catch (e) { alert("Could not convert HEIC: " + (e instanceof Error ? e.message : JSON.stringify(e))); return; } } try { const c = await imageCompression(src, { maxWidthOrHeight: 1600, maxSizeMB: 0.45, useWebWorker: false, fileType: "image/webp" }); onPendingFileChange(new File([c], "photo.webp", { type: "image/webp" })); } catch { onPendingFileChange(src); } }, [onPendingFileChange]);
 
   useEffect(() => {
     if (!active) return;
@@ -53,7 +50,7 @@ export function GratitudePhotoField({
           const file = item.getAsFile();
           if (file) {
             event.preventDefault();
-            applyFile(file);
+            void applyFile(file);
             return;
           }
         }
@@ -79,7 +76,7 @@ export function GratitudePhotoField({
           e.preventDefault();
           setDragOver(false);
           const file = e.dataTransfer.files?.[0];
-          if (file) applyFile(file);
+          if (file) void applyFile(file);
         }}
       >
         {previewSrc ? (
@@ -98,6 +95,7 @@ export function GratitudePhotoField({
               onClick={() => {
                 onPhotoUrlChange(null);
                 onPendingFileChange(null);
+                setError(null);
               }}
               className="absolute -right-1 -top-1 rounded-full border border-zinc-200 bg-white p-1 text-zinc-600 shadow-sm hover:text-red-600"
               aria-label="Remove photo"
@@ -108,22 +106,26 @@ export function GratitudePhotoField({
         ) : (
           <button
             type="button"
+            disabled={converting}
             onClick={() => fileInputRef.current?.click()}
-            className="flex size-24 flex-col items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100"
+            className="flex size-24 flex-col items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 hover:bg-zinc-100 disabled:opacity-60"
           >
             <ImagePlus className="size-5" aria-hidden />
-            <span className="text-[10px]">Paste · drop · click</span>
+            <span className="text-[10px]">
+              {converting ? "Converting..." : "Paste · drop · click"}
+            </span>
           </button>
         )}
       </div>
+      {error ? <p className="text-xs text-red-600">{error}</p> : null}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         className="sr-only"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) applyFile(file);
+          if (file) void applyFile(file);
           e.target.value = "";
         }}
       />

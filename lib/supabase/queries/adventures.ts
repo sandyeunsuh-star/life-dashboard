@@ -47,7 +47,8 @@ export async function listAdventures(supabase: SupabaseClient): Promise<{ data: 
     .from("adventures")
     .select(SELECT)
     .eq("user_id", user.id)
-    .order("visit_date", { ascending: false })
+    .order("visit_date", { ascending: true })
+    .order("created_at", { ascending: true })
     .returns<Record<string, unknown>[]>();
   if (result.error) {
     logSupabaseError("listAdventures", result.error);

@@ -51,13 +51,41 @@ function LineBadges({ entry }: { entry: AdventureRow }) {
 
 export function AdventuresDashboard({ initialEntries }: { initialEntries: AdventureRow[] }) {
   const supabase = createBrowserClientInstance();
-  const [entries, setEntries] = useState(() => [...initialEntries].sort((a, b) => b.visit_date.localeCompare(a.visit_date)));
+  const [entries, setEntries] = useState<AdventureRow[]>(initialEntries);
   const [lineFilter, setLineFilter] = useState("All");
+  const [dateSort, setDateSort] = useState<"newest" | "oldest">("newest");
   const [view, setView] = useState<"archive" | "spread">("archive");
   const [modalEntry, setModalEntry] = useState<AdventureRow | null | "new">(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const filtered = useMemo(() => lineFilter === "All" ? entries : entries.filter((entry) => stationLines(entry).includes(lineFilter)), [entries, lineFilter]);
+  const chronologicalEntries = useMemo(() => {
+    return [...entries].sort((a, b) => {
+      const dateCompare = a.visit_date.localeCompare(b.visit_date);
+      if (dateCompare !== 0) return dateCompare;
+      return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    });
+  }, [entries]);
+
+  const stopNumbers = useMemo(() => {
+    const map = new Map<string, number>();
+    chronologicalEntries.forEach((entry, index) => map.set(entry.id, index + 1));
+    return map;
+  }, [chronologicalEntries]);
+
+  const filtered = useMemo(() => {
+    const matches = lineFilter === "All"
+      ? [...entries]
+      : entries.filter((entry) => stationLines(entry).includes(lineFilter));
+    return matches.sort((a, b) => {
+      const dateCompare = a.visit_date.localeCompare(b.visit_date);
+      const tieCompare = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      if (dateSort === "newest") {
+        return dateCompare !== 0 ? -dateCompare : -tieCompare;
+      }
+      return dateCompare !== 0 ? dateCompare : tieCompare;
+    });
+  }, [entries, lineFilter, dateSort]);
+
   const uniqueStations = new Set(entries.map((entry) => entry.station_name.trim().toLowerCase())).size;
   const uniqueLines = new Set(entries.flatMap((entry) => stationLines(entry))).size;
 
@@ -78,16 +106,26 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
   }
 
   function exportBook() {
-    const ordered = [...entries].sort((a, b) => a.visit_date.localeCompare(b.visit_date));
-    const markdown = ordered.map((entry, index) => {
+    const ordered = [...entries].sort((a, b) => {
+      const dateCompare = a.visit_date.localeCompare(b.visit_date);
+      const tieCompare = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+      if (dateSort === "newest") {
+        return dateCompare !== 0 ? -dateCompare : -tieCompare;
+      }
+      return dateCompare !== 0 ? dateCompare : tieCompare;
+    });
+    const markdown = ordered.map((entry) => {
       const photos = entry.photo_urls.map((url, photoIndex) => `- Photo ${photoIndex + 1}: ${entry.photo_captions[photoIndex] || ""}\n  ${url}`).join("\n");
-      return `# STOP NO. ${String(index + 1).padStart(2, "0")} — ${entry.station_name}${entry.hangul ? `\n${entry.hangul}` : ""}\n\n**Lines:** ${stationLines(entry).join(" / ")}\n**Date:** ${entry.visit_date}\n**Favorite find:** ${entry.favorite_find || ""}\n\n${entry.field_notes || ""}\n\n**Google Drive:** ${entry.drive_url || ""}\n\n## Photo strip\n${photos || "No photos"}`;
+      return `# STOP NO. ${String(stopNumbers.get(entry.id) ?? 0).padStart(2, "0")} — ${entry.station_name}${entry.hangul ? `\n${entry.hangul}` : ""}\n\n**Lines:** ${stationLines(entry).join(" / ")}\n**Date:** ${entry.visit_date}\n**Favorite find:** ${entry.favorite_find || ""}\n\n${entry.field_notes || ""}\n\n**Google Drive:** ${entry.drive_url || ""}\n\n## Photo strip\n${photos || "No photos"}`;
     }).join("\n\n---\n\n");
 
     const bundle = {
       project: "Seoul Subway Platform Roulette",
       exported_at: new Date().toISOString(),
-      stations: ordered,
+      stations: ordered.map((entry) => ({
+        ...entry,
+        stop_number: stopNumbers.get(entry.id) ?? 0,
+      })),
       photobook_markdown: markdown,
     };
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
@@ -137,7 +175,13 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
           <button type="button" onClick={() => setView("archive")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${view === "archive" ? "bg-zinc-900 text-white" : "text-stone-600"}`}>Archive stream</button>
           <button type="button" onClick={() => setView("spread")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${view === "spread" ? "bg-zinc-900 text-white" : "text-stone-600"}`}>Photobook spread</button>
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">{filtered.length} stops</span>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-stone-200/90 bg-[#FCFBF9] p-1">
+            <button type="button" onClick={() => setDateSort("newest")} className={`rounded-md px-2.5 py-1 text-[10px] font-medium ${dateSort === "newest" ? "bg-zinc-900 text-white" : "text-stone-600 hover:text-zinc-900"}`}>Newest first</button>
+            <button type="button" onClick={() => setDateSort("oldest")} className={`rounded-md px-2.5 py-1 text-[10px] font-medium ${dateSort === "oldest" ? "bg-zinc-900 text-white" : "text-stone-600 hover:text-zinc-900"}`}>Oldest first</button>
+          </div>
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">{filtered.length} stops</span>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -149,7 +193,7 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div>
-                    <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(entries.findIndex((item) => item.id === entry.id) + 1).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>
+                    <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(stopNumbers.get(entry.id) ?? 0).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>
                     <div className="mt-5 flex items-center gap-2">
                       <h2 className="font-serif text-xl font-medium leading-tight text-zinc-900 sm:text-2xl">{entry.station_name}</h2>
                       <LineBadges entry={entry} />
@@ -170,7 +214,7 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
           {filtered.map((entry) => (
             <article key={entry.id} onClick={() => setModalEntry(entry)} className="grid cursor-pointer overflow-hidden rounded-xl border border-stone-200/90 bg-[#FCFBF9] md:grid-cols-2">
               <section className="min-h-72 border-b border-stone-200/90 p-7 md:border-b-0 md:border-r">
-                <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(entries.findIndex((item) => item.id === entry.id) + 1).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>
+                <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(stopNumbers.get(entry.id) ?? 0).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>
                 <div className="mt-5 flex items-center gap-2">
                   <h2 className="font-serif text-xl font-medium leading-tight text-zinc-900 sm:text-2xl">{entry.station_name}</h2>
                   <LineBadges entry={entry} />
