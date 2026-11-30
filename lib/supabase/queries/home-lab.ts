@@ -6,7 +6,7 @@ import { insertTidyPointLog, pointLogRowAmount } from "../tidy-point-log";
 import type { HomeLabItem, UpsertHomeLabItemInput } from "../types/home-lab";
 
 const HOME_LAB_SELECT =
-  "id, user_id, title, category, friction_level, status, reward_points, hypothesis, supplies, solution_notes, image_url, points_awarded, solved_at, created_at, updated_at";
+  "id, user_id, title, category, friction_level, status, reward_points, pain_points, hypothesis, supplies, solution_notes, image_url, points_awarded, solved_at, created_at, updated_at";
 
 export async function fetchHomeLabItems(supabase: SupabaseClient) {
   const { user, error: authError } = await requireAuthUser(supabase);
@@ -70,6 +70,7 @@ export async function upsertHomeLabItem(
     friction_level: input.friction_level,
     status: input.status,
     reward_points: Math.max(0, Math.floor(input.reward_points)),
+    pain_points: input.pain_points?.trim() || null,
     hypothesis: input.hypothesis?.trim() || null,
     supplies: input.supplies?.trim() || null,
     solution_notes: input.solution_notes?.trim() || null,

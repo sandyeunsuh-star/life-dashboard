@@ -47,6 +47,7 @@ export function HomeLabModal({
   const [friction, setFriction] = useState<HomeLabFriction>("Medium");
   const [status, setStatus] = useState<HomeLabStatus>("open");
   const [rewardPoints, setRewardPoints] = useState(25);
+  const [painPoints, setPainPoints] = useState("");
   const [hypothesis, setHypothesis] = useState("");
   const [supplies, setSupplies] = useState("");
   const [solutionNotes, setSolutionNotes] = useState("");
@@ -64,6 +65,7 @@ export function HomeLabModal({
     setFriction(item?.friction_level ?? "Medium");
     setStatus(item?.status ?? "open");
     setRewardPoints(item?.reward_points ?? 25);
+    setPainPoints(item?.pain_points ?? "");
     setHypothesis(item?.hypothesis ?? "");
     setSupplies(item?.supplies ?? "");
     setSolutionNotes(item?.solution_notes ?? "");
@@ -144,6 +146,7 @@ export function HomeLabModal({
       friction_level: friction,
       status,
       reward_points: Math.max(0, Math.floor(rewardPoints)),
+      pain_points: painPoints,
       hypothesis,
       supplies,
       solution_notes: solutionNotes,
@@ -156,7 +159,7 @@ export function HomeLabModal({
     }
     onSaved(data, awarded);
     onClose();
-  }, [title, category, friction, status, rewardPoints, hypothesis, supplies, solutionNotes, imageUrl, pendingFile, item, onSaved, onClose]);
+  }, [title, category, friction, status, rewardPoints, painPoints, hypothesis, supplies, solutionNotes, imageUrl, pendingFile, item, onSaved, onClose]);
 
   useSaveKeyboardShortcut(open, loading, () => invokeFormSubmitHandler(handleSave));
 
@@ -265,6 +268,17 @@ export function HomeLabModal({
               </div>
             </div>
           </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-zinc-700">Pain Points / What's Bothering Me</span>
+            <textarea
+              rows={3}
+              className="w-full min-h-[76px] resize-y rounded-lg border border-zinc-200 p-3 text-sm text-zinc-900 placeholder:text-zinc-400"
+              placeholder="What specifically creates friction, clutter, or annoyance here?"
+              value={painPoints}
+              onChange={(e) => setPainPoints(e.target.value)}
+            />
+          </label>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1.5">

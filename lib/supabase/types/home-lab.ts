@@ -16,6 +16,7 @@ export type HomeLabItem = {
   friction_level: HomeLabFriction;
   status: HomeLabStatus;
   reward_points: number;
+  pain_points: string | null;
   hypothesis: string | null;
   supplies: string | null;
   solution_notes: string | null;
@@ -33,6 +34,7 @@ export type UpsertHomeLabItemInput = {
   friction_level: HomeLabFriction;
   status: HomeLabStatus;
   reward_points: number;
+  pain_points?: string | null;
   hypothesis?: string | null;
   supplies?: string | null;
   solution_notes?: string | null;

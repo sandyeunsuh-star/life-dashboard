@@ -8,6 +8,7 @@ create table if not exists public.home_lab_items (
   friction_level text not null default 'Medium' check (friction_level in ('Low', 'Medium', 'High')),
   status text not null default 'open' check (status in ('open', 'testing', 'solved')),
   reward_points integer not null default 25 check (reward_points >= 0),
+  pain_points text,
   hypothesis text,
   supplies text,
   solution_notes text,
