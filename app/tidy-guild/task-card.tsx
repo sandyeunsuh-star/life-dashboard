@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarPlus, ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { CalendarPlus, ChevronDown, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -94,7 +94,9 @@ function TaskCardShell({
     !scheduledDay;
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+    <div
+      className={`h-full rounded-xl border border-zinc-200 bg-white ${isAnytime ? "" : "shadow-sm"}`}
+    >
       <TaskCardHeader
         done={done}
         iconTint={icon.tint}
@@ -230,130 +232,106 @@ function TaskCardHeader({
   onBackdateToggle: () => void;
   hasBackdate: boolean;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const stepsBlockingClaim =
     isAnytime && stepsTotal > 0 && stepsDone < stepsTotal;
 
-  return (
-    <div className="flex items-center gap-3 px-3 py-2.5">
-      {isAnytime ? (
-        <div className="flex shrink-0 items-center gap-1">
-          {claimCount > 0 && onUndoClaim ? (
-            <button
-              type="button"
-              disabled={undoingClaim}
-              onClick={onUndoClaim}
-              className="rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-xs font-semibold tabular-nums text-zinc-600 transition hover:border-zinc-400 hover:text-zinc-900 disabled:opacity-40"
-              aria-label={`Undo last claim for ${task.title}`}
-            >
-              {undoingClaim ? "…" : "−1"}
-            </button>
-          ) : null}
+  return isAnytime ? (
+    <div className="relative flex h-full flex-col justify-between p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${iconTint}`}>
+            <Icon className="size-4" aria-hidden />
+          </span>
+          <p className="min-w-0 break-words text-sm font-medium leading-snug text-zinc-900 line-clamp-2">
+            {task.title}
+          </p>
+        </div>
+        <div className="relative shrink-0">
           <button
             type="button"
-            disabled={stepsBlockingClaim}
-            onClick={onClaim}
-            className="rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-zinc-900 transition hover:border-zinc-900 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
-            aria-label={`Claim ${task.points} points for ${task.title}`}
+            onClick={() => setMenuOpen((open) => !open)}
+            className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+            aria-label={`More actions for ${task.title}`}
+            aria-expanded={menuOpen}
           >
-            +{task.points} pts
+            <MoreVertical className="size-4" />
           </button>
+          {menuOpen ? (
+            <div className="absolute right-0 top-full z-30 mt-1 w-32 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg">
+              {hasBackdate ? (
+                <button type="button" onClick={() => { setMenuOpen(false); onBackdateToggle(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-zinc-700 hover:bg-zinc-50">
+                  <CalendarPlus className="size-3.5" /> Backdate
+                </button>
+              ) : null}
+              <button type="button" onClick={() => { setMenuOpen(false); onEdit(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-zinc-700 hover:bg-zinc-50">
+                <Pencil className="size-3.5" /> Edit
+              </button>
+              <button type="button" onClick={() => { setMenuOpen(false); onDelete(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-red-700 hover:bg-red-50">
+                <Trash2 className="size-3.5" /> Delete
+              </button>
+            </div>
+          ) : null}
         </div>
-      ) : (
-        <input
-          type="checkbox"
-          checked={done}
-          onChange={onToggle}
-          className="size-4 shrink-0 rounded border-zinc-400"
-          aria-label={`Mark ${task.title} complete`}
-        />
-      )}
-      <span
-        className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${iconTint}`}
-      >
+      </div>
+      <div className="mt-2.5 flex items-center justify-between gap-2">
+        {claimCount > 0 ? (
+          <span className="text-xs text-zinc-500 tabular-nums">{claimCount}× this wk</span>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          disabled={stepsBlockingClaim}
+          onClick={onClaim}
+          className="shrink-0 rounded-lg border border-zinc-300 bg-zinc-50 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-zinc-900 transition hover:border-zinc-900 hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+          aria-label={`Claim ${task.points} points for ${task.title}`}
+        >
+          +{task.points} pts
+        </button>
+      </div>
+    </div>
+  ) : (
+    <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+      <input
+        type="checkbox"
+        checked={done}
+        onChange={onToggle}
+        className="size-4 shrink-0 rounded border-zinc-400"
+        aria-label={`Mark ${task.title} complete`}
+      />
+      <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${iconTint}`}>
         <Icon className="size-4" aria-hidden />
       </span>
       <div className="min-w-0 flex-1">
-        <p
-          className={`truncate text-sm font-medium ${
-            done ? "text-zinc-500 line-through" : "text-zinc-900"
-          }`}
-        >
+        <p className={`truncate text-sm font-medium ${done ? "text-zinc-500 line-through" : "text-zinc-900"}`}>
           {task.title}
         </p>
         <div className="mt-0.5 flex flex-wrap items-center gap-2">
-          <p className="text-xs text-zinc-500">
-            +{task.points} pts · {tidyRecurrenceLabel(task.recurrence)}
-          </p>
-          {isAnytime && claimCount > 0 ? (
-            <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium tabular-nums text-zinc-600">
-              Completed {claimCount}×
-            </span>
-          ) : null}
+          <p className="text-xs text-zinc-500">+{task.points} pts · {tidyRecurrenceLabel(task.recurrence)}</p>
           {scheduledDay ? (
-            <WeeklyScheduleBadge
-              scheduledDay={scheduledDay}
-              weekStart={weekStartForWeekly}
-            />
+            <WeeklyScheduleBadge scheduledDay={scheduledDay} weekStart={weekStartForWeekly} />
           ) : showWeekly ? (
-            <SendToWeeklyToggle
-              active={weeklyOpen}
-              onToggle={onWeeklyToggle}
-            />
+            <SendToWeeklyToggle active={weeklyOpen} onToggle={onWeeklyToggle} />
           ) : null}
           {task.bundle_tag ? (
-            <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium text-zinc-700">
-              {task.bundle_tag}
-            </span>
+            <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-medium text-zinc-700">{task.bundle_tag}</span>
           ) : null}
           {stepsTotal > 0 ? (
-            <button
-              type="button"
-              onClick={onStepsToggle}
-              className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-zinc-700 underline-offset-2 hover:underline"
-            >
-              {stepsDone}/{stepsTotal} steps
-              <ChevronDown
-                className={`size-3 transition ${stepsOpen ? "rotate-180" : ""}`}
-              />
+            <button type="button" onClick={onStepsToggle} className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-zinc-700 underline-offset-2 hover:underline">
+              {stepsDone}/{stepsTotal} steps <ChevronDown className={`size-3 transition ${stepsOpen ? "rotate-180" : ""}`} />
             </button>
           ) : null}
         </div>
       </div>
       <div className="flex shrink-0 gap-1">
         {hasBackdate ? (
-          <button
-            type="button"
-            title="Log for past date"
-            onClick={(e) => {
-              e.stopPropagation();
-              onBackdateToggle();
-            }}
-            className={`rounded-lg p-2 transition ${
-              backdateOpen
-                ? "bg-zinc-100 text-zinc-900"
-                : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
-            }`}
-            aria-label="Log points for a past date"
-          >
+          <button type="button" title="Log for past date" onClick={onBackdateToggle} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" aria-label="Log points for a past date">
             <CalendarPlus className="size-4" />
           </button>
         ) : null}
-        <button
-          type="button"
-          onClick={onEdit}
-          className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100"
-          aria-label="Edit task"
-        >
-          <Pencil className="size-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="rounded-lg p-2 text-zinc-600 hover:bg-red-50 hover:text-red-700"
-          aria-label="Delete task"
-        >
-          <Trash2 className="size-4" />
-        </button>
+        <button type="button" onClick={onEdit} className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100" aria-label="Edit task"><Pencil className="size-4" /></button>
+        <button type="button" onClick={onDelete} className="rounded-lg p-2 text-zinc-600 hover:bg-red-50 hover:text-red-700" aria-label="Delete task"><Trash2 className="size-4" /></button>
       </div>
     </div>
   );

@@ -91,7 +91,7 @@ export function TidyGoalProgressBars({
   compact,
   onProgressChange,
 }: TidyGoalProgressBarsProps) {
-  const [editing, setEditing] = useState<"daily" | "monthly" | null>(null);
+  const [editing, setEditing] = useState<"daily" | "weekly" | "monthly" | null>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -102,9 +102,11 @@ export function TidyGoalProgressBars({
     const patch =
       editing === "daily"
         ? { daily_goal: n }
-        : editing === "monthly"
-          ? { monthly_goal: n }
-          : {};
+        : editing === "weekly"
+          ? { weekly_goal: n }
+          : editing === "monthly"
+            ? { monthly_goal: n }
+            : {};
     const { data, error } = await upsertTidyGoals(supabase, patch);
     setSaving(false);
     if (error || !data) {
@@ -114,6 +116,7 @@ export function TidyGoalProgressBars({
     const next: TidyGoalProgress = {
       ...progress,
       daily_goal: data.daily_goal,
+      weekly_goal: data.weekly_goal,
       monthly_goal: data.monthly_goal,
     };
     onProgressChange?.(next);
@@ -121,8 +124,8 @@ export function TidyGoalProgressBars({
   }, [draft, editing, onProgressChange, progress]);
 
   const wrapperClass = compact
-    ? "flex flex-col gap-2 sm:flex-row sm:gap-3"
-    : "mb-6 flex flex-col gap-2 sm:flex-row sm:gap-3";
+    ? "grid grid-cols-3 gap-2"
+    : "mb-6 grid grid-cols-1 gap-3 md:grid-cols-3";
 
   return (
     <div className={wrapperClass}>
@@ -140,6 +143,20 @@ export function TidyGoalProgressBars({
         onStartEdit={() => {
           setEditing("daily");
           setDraft(String(progress.daily_goal));
+        }}
+        onEditChange={setDraft}
+        onCommit={() => void commit()}
+        onCancel={() => setEditing(null)}
+      />
+      <ProgressBar
+        label="Weekly goal"
+        earned={progress.week_points}
+        goal={progress.weekly_goal}
+        editing={editing === "weekly" && !saving}
+        editValue={draft}
+        onStartEdit={() => {
+          setEditing("weekly");
+          setDraft(String(progress.weekly_goal));
         }}
         onEditChange={setDraft}
         onCommit={() => void commit()}

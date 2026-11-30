@@ -28,6 +28,12 @@ export function TopNav() {
     pathname.startsWith("/collections/");
   const currentsActive =
     pathname === "/currents" || pathname.startsWith("/currents/");
+  const homeLabActive =
+    pathname === "/home-lab" || pathname.startsWith("/home-lab/");
+  const gratitudeActive =
+    pathname === "/gratitude" || pathname.startsWith("/gratitude/");
+  const adventuresActive =
+    pathname === "/adventures" || pathname.startsWith("/adventures/");
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/95 backdrop-blur-sm">
@@ -40,7 +46,7 @@ export function TopNav() {
             LIFE
           </Link>
           <nav
-            className="flex items-center gap-1"
+            className="flex min-w-0 items-center gap-1 overflow-x-auto"
             aria-label="Primary"
           >
             <Link href="/" className={navLinkClass(weeklyActive)}>
@@ -48,6 +54,9 @@ export function TopNav() {
             </Link>
             <Link href="/tidy-guild" className={navLinkClass(tidyActive)}>
               Tidy Guild
+            </Link>
+            <Link href="/home-lab" className={navLinkClass(homeLabActive)}>
+              Home Lab
             </Link>
             <Link href="/vault" className={navLinkClass(vaultActive)}>
               The Vault
@@ -57,6 +66,18 @@ export function TopNav() {
             </Link>
             <Link href="/currents" className={navLinkClass(currentsActive)}>
               Currents
+            </Link>
+            <Link
+              href="/gratitude"
+              className={navLinkClass(gratitudeActive)}
+            >
+              Gratitude
+            </Link>
+            <Link
+              href="/adventures"
+              className={navLinkClass(adventuresActive)}
+            >
+              Adventures
             </Link>
           </nav>
         </div>

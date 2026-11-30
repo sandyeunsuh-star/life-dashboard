@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowRight } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { ArrowRight, ChevronDown } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   WeeklyAnytimeClaimBadge,
@@ -29,6 +29,8 @@ type DaySectionProps = {
   onAnytimeClaim: (task: WeeklyTask) => Promise<void>;
   onMoveToTomorrow: (taskId: string) => void;
   canMoveToTomorrow: boolean;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
 };
 
 export function DaySection({
@@ -42,8 +44,11 @@ export function DaySection({
   onAnytimeClaim,
   onMoveToTomorrow,
   canMoveToTomorrow,
+  collapsed,
+  onToggleCollapsed,
 }: DaySectionProps) {
   const addInputRef = useRef<HTMLInputElement>(null);
+  const [isOpen, setIsOpen] = useState(true);
 
   const updateTask = useCallback(
     (id: string, patch: Partial<WeeklyTask>) => {
@@ -99,64 +104,99 @@ export function DaySection({
     input.value = "";
   }
 
+  const doneCount = tasks.filter((task) => task.checked).length;
+  const totalCount = tasks.length;
+  const allDone = totalCount > 0 && doneCount === totalCount;
+
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-center gap-2">
-        <h3 className="text-xs font-semibold tracking-widest text-zinc-500">
-          {DAY_LABELS[day]} {formatWeekDayDate(weekStart, day)}
-        </h3>
-        {isToday ? (
-          <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-            Today
-          </span>
+    <section
+      className={`rounded-xl border border-zinc-200 bg-white shadow-sm ${
+        collapsed ? "p-3.5" : "p-4"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onToggleCollapsed}
+        className="flex w-full items-center justify-between gap-2 text-left"
+        aria-expanded={!collapsed}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <ChevronDown
+            className={`size-4 shrink-0 text-zinc-400 transition ${
+              collapsed ? "-rotate-90" : ""
+            }`}
+          />
+          <h3 className="truncate text-xs font-semibold tracking-widest text-zinc-500">
+            {DAY_LABELS[day]} {formatWeekDayDate(weekStart, day)}
+          </h3>
+          {isToday ? (
+            <span className="shrink-0 rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+              Today
+            </span>
+          ) : null}
+        </span>
+        {collapsed ? (
+          allDone ? (
+            <span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[10px] font-semibold tabular-nums text-zinc-600">
+              All done ({doneCount})
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-semibold tabular-nums text-amber-800">
+              {doneCount}/{totalCount} · {totalCount - doneCount} left
+            </span>
+          )
         ) : null}
-      </div>
+      </button>
 
-      <ul className="space-y-1">
-        {tasks.map((task) => {
-          const tidy = task.tidy_task_id
-            ? tidyTasksById[task.tidy_task_id]
-            : undefined;
-          const isAnytimeLinked = tidy?.recurrence === "anytime";
-          return (
-            <TaskRow
-              key={task.id}
-              task={task}
-              points={weeklyTaskPoints(task)}
-              isAnytimeLinked={isAnytimeLinked}
-              onToggle={(checked) => void onToggleTask(task, checked)}
-              onAnytimeClaim={
-                isAnytimeLinked
-                  ? () => void onAnytimeClaim(task)
-                  : undefined
-              }
-              onTextChange={(text) => updateTask(task.id, { text })}
-              onPointsChange={(points) =>
-                updateTask(task.id, {
-                  points: points > 0 ? points : undefined,
-                })
-              }
-              onRemove={() => removeTask(task.id)}
-              onEnterBelow={() => insertAfter(task.id, "")}
-              onBackspaceEmpty={() => removeTask(task.id)}
-              onMoveToTomorrow={
-                canMoveToTomorrow && !task.checked
-                  ? () => onMoveToTomorrow(task.id)
-                  : undefined
-              }
+      {collapsed ? null : (
+        <>
+          <ul className="mt-3 space-y-1">
+            {tasks.map((task) => {
+              const tidy = task.tidy_task_id
+                ? tidyTasksById[task.tidy_task_id]
+                : undefined;
+              const isAnytimeLinked = tidy?.recurrence === "anytime";
+              return (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  points={weeklyTaskPoints(task)}
+                  isAnytimeLinked={isAnytimeLinked}
+                  onToggle={(checked) => void onToggleTask(task, checked)}
+                  onAnytimeClaim={
+                    isAnytimeLinked
+                      ? () => void onAnytimeClaim(task)
+                      : undefined
+                  }
+                  onTextChange={(text) => updateTask(task.id, { text })}
+                  onPointsChange={(points) =>
+                    updateTask(task.id, {
+                      points: points > 0 ? points : undefined,
+                    })
+                  }
+                  onRemove={() => removeTask(task.id)}
+                  onEnterBelow={() => insertAfter(task.id, "")}
+                  onBackspaceEmpty={() => removeTask(task.id)}
+                  onMoveToTomorrow={
+                    canMoveToTomorrow && !task.checked
+                      ? () => onMoveToTomorrow(task.id)
+                      : undefined
+                  }
+                />
+              );
+            })}
+          </ul>
+
+          <form onSubmit={handleAddSubmit} className="mt-2">
+            <input
+              ref={addInputRef}
+              type="text"
+              placeholder="Add task…"
+              className="w-full border-0 bg-transparent py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none"
             />
-          );
-        })}
-      </ul>
-
-      <form onSubmit={handleAddSubmit} className="mt-2">
-        <input
-          ref={addInputRef}
-          type="text"
-          placeholder="Add task…"
-          className="w-full border-0 bg-transparent py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none"
-        />
-      </form>
+          </form>
+        </>
+      )}
     </section>
   );
 }
@@ -207,7 +247,11 @@ function TaskRow({
         <button
           type="button"
           onClick={() => onToggle(!task.checked)}
-          className={`mt-1.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition ${task.checked ? "border-zinc-900 bg-zinc-900" : "border-zinc-300 bg-white hover:border-zinc-400"}`}
+          className={`mt-1.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition ${
+            task.checked
+              ? "border-zinc-900 bg-zinc-900"
+              : "border-zinc-300 bg-white hover:border-zinc-400"
+          }`}
           aria-label={task.checked ? "Mark incomplete" : "Mark complete"}
         >
           {task.checked ? (
@@ -241,7 +285,9 @@ function TaskRow({
             }
           }}
           data-task-id={task.id}
-          className={`min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-zinc-900 outline-none ${task.checked ? "text-zinc-400 line-through" : ""}`}
+          className={`min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-zinc-900 outline-none ${
+            task.checked ? "text-zinc-400 line-through" : ""
+          }`}
         />
         {showPointsBadge ? <WeeklyTaskPointsBadge points={points} /> : null}
         {isAnytimeLinked ? (

@@ -16,7 +16,7 @@ import type {
 } from "../types/gratitude";
 
 const SELECT =
-  "id, user_id, entry_date, favorite_thing, favorite_why, favorite_photo_url, glimmer_1, glimmer_2, glimmer_3, points_awarded, created_at, updated_at";
+  "id, user_id, entry_date, favorite_thing, favorite_why, favorite_photo_url, favorite_image_url, glimmer_1, glimmer_2, glimmer_3, glimmers, points_awarded, created_at, updated_at";
 
 function trimOrNull(value: string | null | undefined): string | null {
   const t = value?.trim();
@@ -24,16 +24,23 @@ function trimOrNull(value: string | null | undefined): string | null {
 }
 
 function normalizeRow(row: Record<string, unknown>): GratitudeEntryRow {
+  const compatibilityGlimmers = Array.isArray(row.glimmers)
+    ? row.glimmers.map((value) => typeof value === "string" ? value : "")
+    : [];
+  const photoUrl = trimOrNull(row.favorite_photo_url as string | null)
+    ?? trimOrNull(row.favorite_image_url as string | null);
   return {
     id: row.id as string,
     user_id: row.user_id as string,
     entry_date: row.entry_date as string,
     favorite_thing: trimOrNull(row.favorite_thing as string | null),
     favorite_why: trimOrNull(row.favorite_why as string | null),
-    favorite_photo_url: trimOrNull(row.favorite_photo_url as string | null),
-    glimmer_1: trimOrNull(row.glimmer_1 as string | null),
-    glimmer_2: trimOrNull(row.glimmer_2 as string | null),
-    glimmer_3: trimOrNull(row.glimmer_3 as string | null),
+    favorite_photo_url: photoUrl,
+    favorite_image_url: photoUrl,
+    glimmer_1: trimOrNull(row.glimmer_1 as string | null) ?? (compatibilityGlimmers[0]?.trim() || null),
+    glimmer_2: trimOrNull(row.glimmer_2 as string | null) ?? (compatibilityGlimmers[1]?.trim() || null),
+    glimmer_3: trimOrNull(row.glimmer_3 as string | null) ?? (compatibilityGlimmers[2]?.trim() || null),
+    glimmers: compatibilityGlimmers.length > 0 ? compatibilityGlimmers : null,
     points_awarded: Boolean(row.points_awarded),
     created_at: row.created_at as string,
     updated_at: row.updated_at as string,
@@ -148,9 +155,11 @@ export async function saveGratitudeEntry(
     favorite_thing: trimOrNull(input.favorite_thing),
     favorite_why: trimOrNull(input.favorite_why),
     favorite_photo_url: trimOrNull(input.favorite_photo_url),
+    favorite_image_url: trimOrNull(input.favorite_photo_url),
     glimmer_1: trimOrNull(input.glimmer_1),
     glimmer_2: trimOrNull(input.glimmer_2),
     glimmer_3: trimOrNull(input.glimmer_3),
+    glimmers: [trimOrNull(input.glimmer_1), trimOrNull(input.glimmer_2), trimOrNull(input.glimmer_3)].filter(Boolean),
     updated_at: new Date().toISOString(),
   };
 

@@ -43,7 +43,9 @@ async function logWeeklyTaskPoints(
     kind: complete ? "weekly_task" : "weekly_task_undo",
     weekly_task_id: task.id,
     task_id: task.tidy_task_id ?? null,
+    tidy_task_id: task.tidy_task_id ?? null,
     reason,
+    note: reason,
   });
 
   if (logRes.error) {

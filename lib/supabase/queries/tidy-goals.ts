@@ -21,9 +21,11 @@ const EARN_KINDS: TidyPointLogKind[] = [
   "ad_hoc_win",
   "habit_checkin",
   "habit_graduation",
+  "home_lab",
 ];
 
 const DEFAULT_DAILY = 50;
+const DEFAULT_WEEKLY = 300;
 const DEFAULT_MONTHLY = 1200;
 
 function localMonthBounds(date = new Date()) {
@@ -53,7 +55,7 @@ export async function ensureTidyGoals(
 ): Promise<TidyGoalsRow> {
   const { data, error } = await supabase
     .from("tidy_goals")
-    .select("user_id, daily_goal, monthly_goal, updated_at")
+    .select("user_id, daily_goal, weekly_goal, monthly_goal, updated_at")
     .eq("user_id", userId)
     .maybeSingle()
     .returns<TidyGoalsRow>();
@@ -68,9 +70,10 @@ export async function ensureTidyGoals(
     .insert({
       user_id: userId,
       daily_goal: DEFAULT_DAILY,
+      weekly_goal: DEFAULT_WEEKLY,
       monthly_goal: DEFAULT_MONTHLY,
     })
-    .select("user_id, daily_goal, monthly_goal, updated_at")
+    .select("user_id, daily_goal, weekly_goal, monthly_goal, updated_at")
     .single()
     .returns<TidyGoalsRow>();
 
@@ -79,6 +82,7 @@ export async function ensureTidyGoals(
     insert.data ?? {
       user_id: userId,
       daily_goal: DEFAULT_DAILY,
+      weekly_goal: DEFAULT_WEEKLY,
       monthly_goal: DEFAULT_MONTHLY,
       updated_at: new Date().toISOString(),
     }
@@ -87,7 +91,7 @@ export async function ensureTidyGoals(
 
 export async function upsertTidyGoals(
   supabase: SupabaseClient,
-  patch: { daily_goal?: number; monthly_goal?: number },
+  patch: { daily_goal?: number; weekly_goal?: number; monthly_goal?: number },
 ) {
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) {
@@ -101,6 +105,10 @@ export async function upsertTidyGoals(
       1,
       Math.floor(patch.daily_goal ?? current.daily_goal),
     ),
+    weekly_goal: Math.max(
+      1,
+      Math.floor(patch.weekly_goal ?? current.weekly_goal),
+    ),
     monthly_goal: Math.max(
       1,
       Math.floor(patch.monthly_goal ?? current.monthly_goal),
@@ -111,7 +119,7 @@ export async function upsertTidyGoals(
   const result = await supabase
     .from("tidy_goals")
     .upsert(payload)
-    .select("user_id, daily_goal, monthly_goal, updated_at")
+    .select("user_id, daily_goal, weekly_goal, monthly_goal, updated_at")
     .single()
     .returns<TidyGoalsRow>();
 
@@ -135,13 +143,19 @@ export async function fetchTidyGoalProgress(
   const goals = await ensureTidyGoals(supabase, user.id);
   const now = new Date();
   const weekStart = startOfLocalWeek(now);
+  const weekEnd = new Date(
+    weekStart.getFullYear(),
+    weekStart.getMonth(),
+    weekStart.getDate() + 7,
+  );
   const month = localMonthBounds(now);
+  const rangeStart = month.start < weekStart ? month.start : weekStart;
 
   const { data, error } = await supabase
     .from("tidy_point_logs")
     .select("points, delta, kind, created_at")
     .eq("user_id", user.id)
-    .gte("created_at", month.start.toISOString())
+    .gte("created_at", rangeStart.toISOString())
     .lt("created_at", new Date(month.end.getTime() + 1).toISOString());
 
   if (error) {
@@ -152,12 +166,13 @@ export async function fetchTidyGoalProgress(
   const rows = data ?? [];
   const todayKey = toDateString(now);
   const weekStartKey = toDateString(weekStart);
+  const weekEndKey = toDateString(new Date(weekEnd.getTime() - 1));
   const todayRows = rows.filter(
     (r) => localDateKeyFromIso(r.created_at as string) === todayKey,
   );
   const weekRows = rows.filter((r) => {
     const key = localDateKeyFromIso(r.created_at as string);
-    return key >= weekStartKey;
+    return key >= weekStartKey && key <= weekEndKey;
   });
 
   const today = sumEarnedLogs(todayRows);
@@ -167,6 +182,7 @@ export async function fetchTidyGoalProgress(
   return {
     data: {
       daily_goal: goals.daily_goal,
+      weekly_goal: goals.weekly_goal,
       monthly_goal: goals.monthly_goal,
       today_points: today.points,
       today_wins: today.wins,
@@ -202,6 +218,7 @@ const KIND_SOURCE: Partial<Record<TidyPointLogKind, string>> = {
   ad_hoc_win: "Quick win",
   habit_checkin: "Habit",
   habit_graduation: "Habit grad",
+  home_lab: "Home Lab",
 };
 
 export async function fetchTidyPointHistoryByDay(
@@ -216,7 +233,7 @@ export async function fetchTidyPointHistoryByDay(
 
   const { data, error } = await supabase
     .from("tidy_point_logs")
-    .select("id, points, delta, kind, reason, created_at")
+    .select("id, points, delta, kind, reason, note, task_id, tidy_task_id, created_at")
     .eq("user_id", user.id)
     .gte("created_at", since.toISOString())
     .order("created_at", { ascending: false });
@@ -226,9 +243,32 @@ export async function fetchTidyPointHistoryByDay(
     return [];
   }
 
+  const rows = data ?? [];
+  const taskIds = Array.from(new Set(rows
+    .map((row) => {
+      const record = row as Record<string, unknown>;
+      return (record.tidy_task_id as string | null) ?? (record.task_id as string | null);
+    })
+    .filter((id): id is string => Boolean(id))));
+  const taskTitles = new Map<string, string>();
+  if (taskIds.length > 0) {
+    const tasksResult = await supabase
+      .from("tidy_tasks")
+      .select("id, title")
+      .eq("user_id", user.id)
+      .in("id", taskIds);
+    if (!tasksResult.error) {
+      for (const task of tasksResult.data ?? []) {
+        if (typeof task.id === "string" && typeof task.title === "string") {
+          taskTitles.set(task.id, task.title.trim());
+        }
+      }
+    }
+  }
+
   const byDay = new Map<string, TidyHistoryDay>();
 
-  for (const row of data ?? []) {
+  for (const row of rows) {
     const amt = pointLogRowAmount(row);
     if (amt <= 0) continue;
     if (!EARN_KINDS.includes(row.kind as TidyPointLogKind)) continue;
@@ -249,9 +289,15 @@ export async function fetchTidyPointHistoryByDay(
 
     const source =
       KIND_SOURCE[row.kind as TidyPointLogKind] ?? row.kind;
-    const text =
-      (row.reason as string | null)?.trim() ||
-      source;
+    const record = row as Record<string, unknown>;
+    const taskId = (record.tidy_task_id as string | null) ?? (record.task_id as string | null);
+    const resolvedTitle = taskId ? taskTitles.get(taskId) : undefined;
+    const reason = typeof record.reason === "string" ? record.reason.trim() : "";
+    const note = typeof record.note === "string" ? record.note.trim() : "";
+    const text = resolvedTitle
+      || (reason && reason.toLowerCase() !== "quest" ? reason : "")
+      || (note && note.toLowerCase() !== "quest" ? note : "")
+      || source;
 
     bucket.points += amt;
     bucket.wins += 1;

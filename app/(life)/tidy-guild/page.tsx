@@ -22,7 +22,7 @@ async function TidyGuildContent() {
   const fallbackNow = new Date();
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10 pb-28">
+    <main className="mx-auto w-full max-w-full overflow-x-hidden px-3 py-6 pb-28 sm:max-w-5xl sm:px-6 sm:py-10">
       <TidyGuildDashboard
         initial={
           data ?? {

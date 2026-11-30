@@ -27,6 +27,7 @@ const UNDOABLE_WIN_KINDS = new Set([
   "task_complete",
   "anytime_claim",
   "ad_hoc_win",
+  "home_lab",
 ]);
 
 async function persistTaskCompletionRevert(
@@ -139,7 +140,7 @@ async function fetchOwnedPointLog(
   const { data, error } = await supabase
     .from("tidy_point_logs")
     .select(
-      "id, user_id, points, delta, kind, task_id, weekly_task_id, vault_item_id, reason, created_at",
+      "id, user_id, points, delta, kind, task_id, weekly_task_id, vault_item_id, home_lab_item_id, reason, created_at",
     )
     .eq("id", logId)
     .eq("user_id", userId)
@@ -261,6 +262,12 @@ export async function undoTidyPointWin(
       }
       tidyTask = fetched.data;
     }
+  } else if (log.kind === "home_lab" && log.home_lab_item_id) {
+    await supabase
+      .from("home_lab_items")
+      .update({ status: "testing", points_awarded: false, solved_at: null, updated_at: new Date().toISOString() })
+      .eq("id", log.home_lab_item_id)
+      .eq("user_id", user.id);
   }
 
   const del = await supabase

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { SendToWeeklyResult } from "@/app/tidy-guild/send-to-weekly";
 import { TaskCard } from "@/app/tidy-guild/task-card";
@@ -66,7 +67,9 @@ function includeInSection(
   const bucket = taskSectionId(task);
   if (bucket !== sectionId) return false;
 
-  if (sectionId === "side_quests") return true;
+  if (sectionId === "side_quests") {
+    return !isTaskEffectivelyComplete(task.recurrence, task.completed_at, referenceNow);
+  }
   if (sectionId === "anytime") return true;
 
   const done = isTaskEffectivelyComplete(
@@ -100,28 +103,91 @@ export function TidyQuestSections({
     () => new Date(referenceNowIso),
     [referenceNowIso],
   );
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [anytimeSort, setAnytimeSort] = useState<"frequency" | "az">("frequency");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("tidy-anytime-sort");
+      if (saved === "az") setAnytimeSort("az");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function updateAnytimeSort(mode: "frequency" | "az") {
+    setAnytimeSort(mode);
+    try {
+      window.localStorage.setItem("tidy-anytime-sort", mode);
+    } catch {
+      /* ignore */
+    }
+  }
 
   return (
     <div className="space-y-6">
       {TIDY_QUEST_SECTIONS.map((section) => {
-        const sectionTasks = tasks.filter((task) => {
-          if (!includeInSection(task, section.id, referenceNow)) return false;
-          if (quickWinsOnly && !quickWinTaskMatch(task, true, referenceNow)) {
-            return false;
-          }
-          return true;
-        });
+        const sectionTasks = tasks
+          .filter((task) => {
+            if (!includeInSection(task, section.id, referenceNow)) return false;
+            if (quickWinsOnly && !quickWinTaskMatch(task, true, referenceNow)) {
+              return false;
+            }
+            return true;
+          })
+          .slice()
+          .sort((a, b) => {
+            if (section.id !== "anytime") return 0;
+            if (anytimeSort === "az") {
+              return a.title.localeCompare(b.title);
+            }
+            const claimDifference =
+              (anytimeClaimCounts[b.id] ?? 0) - (anytimeClaimCounts[a.id] ?? 0);
+            return claimDifference !== 0
+              ? claimDifference
+              : a.title.localeCompare(b.title);
+          });
 
         return (
           <section key={section.id}>
             <div className="border-b border-zinc-200 pb-1">
               <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold text-zinc-900">
-                  {section.title}
-                </h3>
-                <span className="text-[10px] font-medium tabular-nums text-zinc-500">
-                  {sectionTasks.length}
-                </span>
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <h3 className="text-sm font-semibold text-zinc-900">
+                    {section.title}
+                  </h3>
+                  <span className="text-[10px] font-medium tabular-nums text-zinc-500">
+                    {sectionTasks.length}
+                  </span>
+                </div>
+                {section.id === "anytime" ? (
+                  <div className="flex shrink-0 items-center rounded-lg bg-zinc-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => updateAnytimeSort("frequency")}
+                      className={`rounded-md px-2.5 py-1 text-xs transition ${
+                        anytimeSort === "frequency"
+                          ? "border border-zinc-200 bg-white text-zinc-900 shadow-xs"
+                          : "border border-transparent text-zinc-500 hover:text-zinc-900"
+                      }`}
+                      aria-pressed={anytimeSort === "frequency"}
+                    >
+                      By Frequency
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateAnytimeSort("az")}
+                      className={`rounded-md px-2.5 py-1 text-xs transition ${
+                        anytimeSort === "az"
+                          ? "border border-zinc-200 bg-white text-zinc-900 shadow-xs"
+                          : "border border-transparent text-zinc-500 hover:text-zinc-900"
+                      }`}
+                      aria-pressed={anytimeSort === "az"}
+                    >
+                      A–Z
+                    </button>
+                  </div>
+                ) : null}
               </div>
               {section.subtitle ? (
                 <p className="mt-0.5 text-xs text-zinc-600">{section.subtitle}</p>
@@ -130,9 +196,15 @@ export function TidyQuestSections({
             {sectionTasks.length === 0 ? (
               <p className="mt-2 text-sm text-zinc-500">No quests here yet.</p>
             ) : (
-              <ul className="mt-2 flex flex-col gap-2">
+              <ul
+                className={
+                  section.id === "anytime"
+                    ? "mt-2 grid w-full max-w-full grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2 xl:grid-cols-3"
+                    : "mt-2 flex w-full min-w-0 flex-col gap-2"
+                }
+              >
                 {sectionTasks.map((task) => (
-                  <li key={task.id}>
+                  <li key={task.id} className="h-full min-w-0">
                     <TaskCard
                       task={task}
                       claimCount={anytimeClaimCounts[task.id] ?? 0}
@@ -164,6 +236,32 @@ export function TidyQuestSections({
                 ))}
               </ul>
             )}
+            {section.id === "side_quests" ? (() => {
+              const archived = tasks.filter((task) => {
+                if (taskSectionId(task) !== "side_quests") return false;
+                return isTaskEffectivelyComplete(task.recurrence, task.completed_at, referenceNow);
+              });
+              if (archived.length === 0) return null;
+              return (
+                <div className="mt-2 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+                  <button type="button" onClick={() => setArchiveOpen((open) => !open)} className="flex w-full items-center justify-between px-3 py-2.5 text-left" aria-expanded={archiveOpen}>
+                    <span className="text-xs font-semibold text-zinc-700">Archived ({archived.length})</span>
+                    <ChevronDown className={`size-4 text-zinc-500 transition ${archiveOpen ? "rotate-180" : ""}`} />
+                  </button>
+                  {archiveOpen ? (
+                    <ul className="divide-y divide-zinc-100 border-t border-zinc-100">
+                      {archived.map((task) => (
+                        <li key={task.id} className="flex items-center gap-2 px-3 py-2.5">
+                          <input type="checkbox" checked onChange={() => onToggle(task)} className="size-4 shrink-0 rounded border-zinc-400" aria-label={`Uncomplete ${task.title}`} />
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-500 line-through">{task.title}</span>
+                          <span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-600">+{task.points}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })() : null}
           </section>
         );
       })}

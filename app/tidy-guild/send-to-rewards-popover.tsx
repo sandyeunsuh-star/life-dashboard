@@ -29,10 +29,10 @@ export function SendToRewardsPopover({
 }: SendToRewardsPopoverProps) {
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  const [points, setPoints] = useState(suggestedPoints);
+  const [points, setPoints] = useState(String(suggestedPoints));
 
   useEffect(() => {
-    if (open) setPoints(suggestedPoints);
+    if (open) setPoints(String(suggestedPoints));
   }, [open, suggestedPoints]);
 
   useEffect(() => {
@@ -96,9 +96,9 @@ export function SendToRewardsPopover({
             <button
               key={pill}
               type="button"
-              onClick={() => setPoints(pill)}
+              onClick={() => setPoints(String(pill))}
               className={`rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums transition ${
-                points === pill
+                points === String(pill)
                   ? "border-zinc-900 bg-zinc-900 text-white"
                   : "border-zinc-200 bg-zinc-50 text-zinc-800 hover:bg-white"
               }`}
@@ -111,9 +111,11 @@ export function SendToRewardsPopover({
           type="number"
           min={1}
           value={points}
-          onChange={(e) =>
-            setPoints(Math.max(1, Number.parseInt(e.target.value, 10) || 1))
-          }
+          onChange={(e) => {
+            const next = e.target.value;
+            if (/^\d*$/.test(next)) setPoints(next);
+          }}
+          onBlur={() => setPoints(String(Math.max(1, Number.parseInt(points, 10) || 1)))}
           className={`${formInputMdClass} tabular-nums`}
         />
       </div>
@@ -129,7 +131,7 @@ export function SendToRewardsPopover({
         <button
           type="button"
           disabled={loading}
-          onClick={() => onConfirm(points)}
+          onClick={() => onConfirm(Math.max(1, Number(parseInt(points, 10) || 1)))}
           className="h-9 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white disabled:opacity-50"
         >
           {loading ? "…" : "Confirm"}

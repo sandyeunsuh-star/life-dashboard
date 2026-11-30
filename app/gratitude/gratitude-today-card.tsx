@@ -10,6 +10,7 @@ import { revalidateAfterTidyPoints } from "@/lib/tidy/revalidate-after-points";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { saveGratitudeEntry } from "@/lib/supabase/queries/gratitude";
+import { compressToWebpCover } from "@/lib/supabase/images/compress-cover";
 import { uploadGratitudeImageFromFile } from "@/lib/supabase/storage/gratitude-images";
 import type { GratitudeEntryRow } from "@/lib/supabase/types/gratitude";
 import { SaveShortcutHint } from "@/lib/ui/save-shortcut-hint";
@@ -89,11 +90,18 @@ export function GratitudeTodayCard({
 
     let nextPhotoUrl = photoUrl;
     if (pendingFile) {
+      let compressedFile: File;
+      try {
+        compressedFile = await compressToWebpCover(pendingFile);
+      } catch (compressionError) {
+        setLoading(false);
+        setError(formatSupabaseError(compressionError) || "Photo compression failed");
+        return;
+      }
       const { publicUrl, error: upErr } = await uploadGratitudeImageFromFile(
         supabase,
         auth.user.id,
-        pendingFile,
-        entryId ?? undefined,
+        compressedFile,
       );
       if (upErr || !publicUrl) {
         setLoading(false);
@@ -269,14 +277,4 @@ export function GratitudeTodayCard({
       </footer>
     </form>
   );
-}
-
-function motion({
-  classNameName,
-  children,
-}: {
-  classNameName: string;
-  children: React.ReactNode;
-}) {
-  return <div className={classNameName}>{children}</div>;
 }

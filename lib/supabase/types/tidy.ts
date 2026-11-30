@@ -24,7 +24,8 @@ export type TidyPointLogKind =
   | "habit_checkin"
   | "habit_checkin_undo"
   | "habit_graduation"
-  | "gratitude";
+  | "gratitude"
+  | "home_lab";
 
 export type TidyTask = {
   id: string;
@@ -72,7 +73,10 @@ export type TidyPointLog = {
   step_id: string | null;
   vault_item_id: string | null;
   weekly_task_id: string | null;
+  tidy_task_id: string | null;
+  home_lab_item_id: string | null;
   reason: string | null;
+  note: string | null;
   created_at: string;
 };
 
@@ -86,6 +90,8 @@ export type TidyPointWin = Pick<
   | "vault_item_id"
   | "weekly_task_id"
   | "created_at"
+  | "tidy_task_id"
+  | "note"
 >;
 
 export type TidyGuildSnapshot = {

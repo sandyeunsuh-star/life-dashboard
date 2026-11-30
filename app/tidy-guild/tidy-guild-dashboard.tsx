@@ -70,6 +70,7 @@ type GuildView = "quests" | "habits" | "history";
 
 const DEFAULT_GOAL_PROGRESS: TidyGoalProgress = {
   daily_goal: 50,
+  weekly_goal: 300,
   monthly_goal: 1200,
   today_points: 0,
   today_wins: 0,
@@ -438,6 +439,10 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
       const { data, balance, error } = await claimTidyAnytimeTask(
         supabase,
         task,
+        {
+          dateYmd: todayLocalDateIso(),
+          created_at: new Date().toISOString(),
+        },
       );
       if (error || !data) {
         console.error(formatSupabaseError(error));
@@ -573,8 +578,8 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
   const supabase = createBrowserClientInstance();
 
   return (
-    <>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="w-full max-w-full min-w-0 overflow-x-hidden">
+      <header className="mb-6 flex w-full min-w-0 flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
             Tidy Guild
@@ -921,7 +926,7 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
           });
         }}
       />
-    </>
+    </div>
   );
 }
 

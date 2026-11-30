@@ -8,12 +8,15 @@ export type InsertTidyPointLogInput = {
   points: number;
   kind: TidyPointLogKind;
   task_id?: string | null;
+  tidy_task_id?: string | null;
   reward_id?: string | null;
   step_id?: string | null;
   vault_item_id?: string | null;
   weekly_task_id?: string | null;
   habit_id?: string | null;
   gratitude_entry_id?: string | null;
+  home_lab_item_id?: string | null;
+  note?: string | null;
   reason?: string | null;
   /** Override ledger timestamp (e.g. local noon on a past day). */
   created_at?: string;
@@ -28,13 +31,15 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
     delta: signed,
     kind: input.kind,
     task_id: input.task_id ?? null,
+    tidy_task_id: input.tidy_task_id ?? input.task_id ?? null,
     reward_id: input.reward_id ?? null,
     step_id: input.step_id ?? null,
     vault_item_id: input.vault_item_id ?? null,
     weekly_task_id: input.weekly_task_id ?? null,
     habit_id: input.habit_id ?? null,
     gratitude_entry_id: input.gratitude_entry_id ?? null,
-    reason: input.reason?.trim() || null,
+    home_lab_item_id: input.home_lab_item_id ?? null,
+    note: input.note?.trim() || input.reason?.trim() || null,
   };
   if (input.created_at) {
     row.created_at = input.created_at;

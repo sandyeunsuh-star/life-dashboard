@@ -5,6 +5,8 @@ export type GratitudeEntryRow = {
   favorite_thing: string | null;
   favorite_why: string | null;
   favorite_photo_url: string | null;
+  favorite_image_url?: string | null;
+  glimmers?: unknown[] | null;
   glimmer_1: string | null;
   glimmer_2: string | null;
   glimmer_3: string | null;
@@ -19,6 +21,7 @@ export type UpsertGratitudeEntryInput = {
   favorite_thing?: string | null;
   favorite_why?: string | null;
   favorite_photo_url?: string | null;
+  favorite_image_url?: string | null;
   glimmer_1?: string | null;
   glimmer_2?: string | null;
   glimmer_3?: string | null;

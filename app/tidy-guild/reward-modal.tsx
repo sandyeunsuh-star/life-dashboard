@@ -40,7 +40,7 @@ export function RewardModal({
   const formId = useId();
 
   const [title, setTitle] = useState("");
-  const [pointsCost, setPointsCost] = useState(50);
+  const [pointsCost, setPointsCost] = useState("50");
   const [linkUrl, setLinkUrl] = useState("");
   const [isGoal, setIsGoal] = useState(false);
   const [isRepeatable, setIsRepeatable] = useState(false);
@@ -56,7 +56,7 @@ export function RewardModal({
     if (!open) return;
     if (reward) {
       setTitle(reward.title);
-      setPointsCost(reward.points_cost);
+      setPointsCost(reward.points_cost.toString());
       setLinkUrl(reward.link_url ?? "");
       setIsGoal(reward.is_goal);
       setIsRepeatable(reward.is_repeatable);
@@ -72,7 +72,7 @@ export function RewardModal({
       }
     } else {
       setTitle("");
-      setPointsCost(50);
+      setPointsCost("50");
       setLinkUrl("");
       setIsGoal(false);
       setIsRepeatable(false);
@@ -99,7 +99,7 @@ export function RewardModal({
         setError("Reward title is required.");
         return;
       }
-      if (pointsCost < 1) {
+      if (parseInt(pointsCost, 10) < 1) {
         setError("Point cost must be at least 1.");
         return;
       }
@@ -129,10 +129,15 @@ export function RewardModal({
           nextImagePath = path;
         }
 
+        const normalizedPointsCost = Math.max(
+          1,
+          Number.parseInt(pointsCost, 10) || 1,
+        );
+
         const { data, error: saveError } = await upsertTidyReward(supabase, {
           id: reward?.id,
           title: title.trim(),
-          points_cost: pointsCost,
+          points_cost: normalizedPointsCost,
           image_path: nextImagePath,
           link_url: linkUrl.trim() || null,
           is_goal: isGoal,
@@ -225,8 +230,14 @@ export function RewardModal({
                 type="number"
                 min={1}
                 value={pointsCost}
-                onChange={(e) =>
-                  setPointsCost(Math.max(1, Number.parseInt(e.target.value, 10) || 1))
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (/^\d*$/.test(next)) setPointsCost(next);
+                }}
+                onBlur={() =>
+                  setPointsCost(
+                    String(Math.max(1, Number.parseInt(pointsCost, 10) || 1)),
+                  )
                 }
                 className={formInputMdClass}
               />

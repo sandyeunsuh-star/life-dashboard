@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import {
   TIDY_MICRO_STEP_DEFAULT_POINTS,
@@ -15,6 +16,23 @@ type MicroStepsEditorProps = {
 };
 
 export function MicroStepsEditor({ steps, onChange }: MicroStepsEditorProps) {
+  const [pointDrafts, setPointDrafts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(steps.map((step) => [step.id, String(step.points)])),
+  );
+
+  useEffect(() => {
+    setPointDrafts((current) => {
+      const next = { ...current };
+      for (const step of steps) {
+        if (!(step.id in next)) next[step.id] = String(step.points);
+      }
+      for (const id of Object.keys(next)) {
+        if (!steps.some((step) => step.id === id)) delete next[id];
+      }
+      return next;
+    });
+  }, [steps]);
+
   function addStep() {
     onChange([
       ...steps,
@@ -84,16 +102,21 @@ export function MicroStepsEditor({ steps, onChange }: MicroStepsEditorProps) {
                 <input
                   type="number"
                   min={1}
-                  value={step.points}
-                  onChange={(e) =>
-                    updateStep(step.id, {
-                      points: Math.max(
-                        1,
-                        Number.parseInt(e.target.value, 10) ||
-                          TIDY_MICRO_STEP_DEFAULT_POINTS,
-                      ),
-                    })
-                  }
+                  value={pointDrafts[step.id] ?? String(step.points)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (!/^\d*$/.test(next)) return;
+                    setPointDrafts((current) => ({ ...current, [step.id]: next }));
+                  }}
+                  onBlur={() => {
+                    const normalized = Math.max(
+                      1,
+                      Number.parseInt(pointDrafts[step.id] ?? "", 10) ||
+                        TIDY_MICRO_STEP_DEFAULT_POINTS,
+                    );
+                    setPointDrafts((current) => ({ ...current, [step.id]: String(normalized) }));
+                    updateStep(step.id, { points: normalized });
+                  }}
                   className={`${formInputMdClass} w-16 shrink-0 text-center`}
                   aria-label="Step points"
                 />

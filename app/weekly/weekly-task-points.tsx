@@ -94,9 +94,14 @@ export function WeeklyTaskPointsPicker({
               placeholder="Custom"
               value={custom}
               onChange={(e) => {
-                setCustom(e.target.value);
-                const n = Number.parseInt(e.target.value, 10);
-                if (Number.isFinite(n) && n >= 0) onChange(n);
+                const next = e.target.value;
+                if (/^\d*$/.test(next)) setCustom(next);
+              }}
+              onBlur={() => {
+                if (custom === "") return;
+                const n = Math.max(0, Number.parseInt(custom, 10) || 0);
+                setCustom(String(n));
+                onChange(n);
               }}
               className={`mt-2 h-8 ${formInputMdClass}`}
             />

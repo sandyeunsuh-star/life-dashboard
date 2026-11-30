@@ -35,7 +35,7 @@ import {
   type WeeklyDays,
   type WeeklyTask,
 } from "@/lib/weekly/constants";
-import { formatWeekRange, nextDayKey, todayDayKey } from "@/lib/weekly/dates";
+import { addDays, formatWeekRange, nextDayKey, parseDateString, todayDayKey, toDateString } from "@/lib/weekly/dates";
 import { moveTaskToNextDay } from "@/lib/weekly/plan-helpers";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import {
@@ -49,6 +49,7 @@ import { ShipmentsCard } from "./shipments-card";
 import { VaultTemperatureWidget } from "./vault-temperature-widget";
 import { TidyGuildProgressStrip } from "./tidy-guild-progress-strip";
 import { CurrentsWhisperNudge } from "./currents-whisper-nudge";
+import { GratitudeMiniWidget } from "./gratitude-mini-widget";
 import { TemplateModal } from "./template-modal";
 
 type WeeklyDashboardProps = {
@@ -92,6 +93,10 @@ export function WeeklyDashboard({
   const [startingWeek, setStartingWeek] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tidyProgressRefresh, setTidyProgressRefresh] = useState(0);
+  const [collapsedDays, setCollapsedDays] = useState<Record<DayKey, boolean>>({
+    monday: false, tuesday: false, wednesday: false, thursday: false,
+    friday: false, saturday: false, sunday: false,
+  });
 
   const tidyTasksById = useMemo(() => {
     const map: Record<string, TidyTask> = {};
@@ -109,6 +114,18 @@ export function WeeklyDashboard({
   useEffect(() => {
     setPlan(initialPlan);
     setDays(initialPlan.days);
+
+    const now = new Date();
+    const todayKey = toDateString(now);
+    const monday = parseDateString(initialPlan.week_start);
+    const weekEndKey = toDateString(addDays(monday, 6));
+    const activeWeek = initialPlan.week_start <= todayKey && weekEndKey >= todayKey;
+    const nextCollapsed = {} as Record<DayKey, boolean>;
+    DAY_KEYS.forEach((day, index) => {
+      const dayKey = toDateString(addDays(monday, index));
+      nextCollapsed[day] = activeWeek && dayKey < todayKey;
+    });
+    setCollapsedDays(nextCollapsed);
   }, [initialPlan]);
 
   const persistDays = useCallback(
@@ -312,6 +329,37 @@ export function WeeklyDashboard({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => {
+                const monday = parseDateString(plan.week_start);
+                const today = toDateString(new Date());
+                const weekEnd = toDateString(addDays(monday, 6));
+                const activeWeek = plan.week_start <= today && weekEnd >= today;
+                if (!activeWeek) {
+                  setCollapsedDays({ monday: false, tuesday: false, wednesday: false, thursday: false, friday: false, saturday: false, sunday: false });
+                  return;
+                }
+                const passedKeys = DAY_KEYS.filter((day) => toDateString(addDays(monday, DAY_KEYS.indexOf(day))) < today);
+                const allPassedCollapsed = passedKeys.length > 0 && passedKeys.every((day) => collapsedDays[day]);
+                setCollapsedDays((prev) => {
+                  const next = { ...prev };
+                  passedKeys.forEach((day) => { next[day] = !allPassedCollapsed; });
+                  return next;
+                });
+              }}
+              className="inline-flex items-center rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+            >
+              {(() => {
+                const monday = parseDateString(plan.week_start);
+                const today = toDateString(new Date());
+                const weekEnd = toDateString(addDays(monday, 6));
+                const activeWeek = plan.week_start <= today && weekEnd >= today;
+                if (!activeWeek) return "Expand all";
+                const passedKeys = DAY_KEYS.filter((day) => toDateString(addDays(monday, DAY_KEYS.indexOf(day))) < today);
+                return passedKeys.length > 0 && passedKeys.every((day) => collapsedDays[day]) ? "Expand all" : "Collapse past";
+              })()}
+            </button>
+            <button
+              type="button"
               onClick={() => setTemplateOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
             >
@@ -378,6 +426,8 @@ export function WeeklyDashboard({
         totalPausedCount={vaultPausedCount}
       />
 
+      <GratitudeMiniWidget />
+
       <div className="grid gap-4 md:grid-cols-2">
         {DAY_KEYS.map((day) => (
           <DaySection
@@ -396,6 +446,10 @@ export function WeeklyDashboard({
             }}
             onMoveToTomorrow={(taskId) => handleMoveToTomorrow(day, taskId)}
             canMoveToTomorrow={nextDayKey(day) !== null}
+            collapsed={collapsedDays[day]}
+            onToggleCollapsed={() =>
+              setCollapsedDays((prev) => ({ ...prev, [day]: !prev[day] }))
+            }
           />
         ))}
       </div>

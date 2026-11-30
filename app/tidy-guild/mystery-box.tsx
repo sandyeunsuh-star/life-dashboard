@@ -29,6 +29,7 @@ export function MysteryBox({
   onReveal,
 }: MysteryBoxProps) {
   const [spinCost, setSpinCost] = useState(30);
+  const [spinCostInput, setSpinCostInput] = useState("30");
   const [editingCost, setEditingCost] = useState(false);
   const [spinning, setSpinning] = useState(false);
   const [revealTitle, setRevealTitle] = useState<string | null>(null);
@@ -38,7 +39,9 @@ export function MysteryBox({
   const mysteryCount = rewards.filter((r) => r.is_mystery).length;
 
   useEffect(() => {
-    setSpinCost(readMysterySpinCost());
+    const cost = readMysterySpinCost();
+    setSpinCost(cost);
+    setSpinCostInput(String(cost));
   }, []);
 
   async function handleOpen() {
@@ -94,13 +97,18 @@ export function MysteryBox({
           <input
             type="number"
             min={1}
-            value={spinCost}
+            value={spinCostInput}
             onChange={(e) => {
-              const n = Math.max(1, Number.parseInt(e.target.value, 10) || 30);
-              setSpinCost(n);
-              writeMysterySpinCost(n);
+              const next = e.target.value;
+              if (/^\d*$/.test(next)) setSpinCostInput(next);
             }}
-            onBlur={() => setEditingCost(false)}
+            onBlur={() => {
+              const n = Math.max(1, Number.parseInt(spinCostInput, 10) || 30);
+              setSpinCost(n);
+              setSpinCostInput(String(n));
+              writeMysterySpinCost(n);
+              setEditingCost(false);
+            }}
             className={`${formInputMdClass} w-16 text-center text-xs`}
             autoFocus
           />

@@ -34,6 +34,7 @@ const RECENT_POINT_WIN_KINDS = [
   "ad_hoc_win",
   "habit_checkin",
   "habit_graduation",
+  "home_lab",
 ] as const;
 
 const TASK_SELECT =
@@ -70,7 +71,7 @@ async function fetchRecentPointWinsForUser(
   const { data, error } = await supabase
     .from("tidy_point_logs")
     .select(
-      "id, points, kind, reason, task_id, vault_item_id, weekly_task_id, created_at",
+      "id, points, kind, reason, note, task_id, tidy_task_id, vault_item_id, weekly_task_id, created_at",
     )
     .eq("user_id", userId)
     .gt("points", 0)
@@ -83,7 +84,41 @@ async function fetchRecentPointWinsForUser(
     return [];
   }
 
-  return (data ?? []) as TidyPointWin[];
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const taskIds = Array.from(new Set(rows
+    .map((row) => (row.tidy_task_id as string | null) ?? (row.task_id as string | null))
+    .filter((id): id is string => Boolean(id))));
+
+  const titles = new Map<string, string>();
+  if (taskIds.length > 0) {
+    const tasksResult = await supabase
+      .from("tidy_tasks")
+      .select("id, title")
+      .eq("user_id", userId)
+      .in("id", taskIds);
+    if (!tasksResult.error) {
+      for (const task of tasksResult.data ?? []) {
+        if (typeof task.id === "string" && typeof task.title === "string") {
+          titles.set(task.id, task.title.trim());
+        }
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const taskId = (row.tidy_task_id as string | null) ?? (row.task_id as string | null);
+    const title = taskId ? titles.get(taskId) : undefined;
+    const reason = typeof row.reason === "string" ? row.reason.trim() : "";
+    const note = typeof row.note === "string" ? row.note.trim() : "";
+    const fallback = title
+      || (note && note.toLowerCase() !== "quest" ? note : "")
+      || (reason && reason.toLowerCase() !== "quest" ? reason : "")
+      || undefined;
+    return {
+      ...row,
+      reason: fallback ?? null,
+    } as unknown as TidyPointWin;
+  });
 }
 
 /** Client refresh of the Tidy Guild “Recent point wins” list. */
@@ -102,11 +137,15 @@ async function fetchAnytimeClaimCounts(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<Record<string, number>> {
+  const now = new Date();
+  const monday = getMondayOfWeek(now);
   const { data, error } = await supabase
     .from("tidy_point_logs")
     .select("task_id")
     .eq("user_id", userId)
     .eq("kind", "anytime_claim")
+    .gte("created_at", monday.toISOString())
+    .lte("created_at", now.toISOString())
     .not("task_id", "is", null);
 
   if (error) {
@@ -381,7 +420,10 @@ async function logAnytimeClaim(
     points,
     kind: "anytime_claim",
     task_id: task.id,
-    ...(options?.created_at ? { created_at: options.created_at } : {}),
+    tidy_task_id: task.id,
+    reason: task.title.trim() || "Tidy quest",
+    note: task.title.trim() || "Tidy quest",
+    created_at: options?.created_at ?? new Date().toISOString(),
   });
 
   if (logRes.error) {
@@ -461,6 +503,9 @@ async function completeParentTask(
     points: task.points,
     kind: "task_complete",
     task_id: task.id,
+    tidy_task_id: task.id,
+    reason: task.title.trim() || "Tidy quest",
+    note: task.title.trim() || "Tidy quest",
   });
 
   if (logRes.error) {
@@ -478,6 +523,7 @@ async function completeParentTask(
 export async function claimTidyAnytimeTask(
   supabase: SupabaseClient,
   task: TidyTask,
+  localClaim?: { dateYmd: string; created_at: string },
 ) {
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) {
@@ -516,6 +562,9 @@ export async function claimTidyAnytimeTask(
     user.id,
     current,
     current.points,
+    localClaim
+      ? { created_at: localClaim.created_at }
+      : { created_at: new Date().toISOString() },
   );
 
   if (claim.error) {
@@ -564,7 +613,9 @@ export async function logTidyQuestBackdate(
     points,
     kind,
     task_id: task.id,
+    tidy_task_id: task.id,
     reason,
+    note: reason,
     created_at: input.created_at,
   });
 
@@ -725,7 +776,14 @@ export async function toggleTidyMicroStep(
     points: complete ? stepPoints : -stepPoints,
     kind: complete ? "micro_step" : "micro_step_undo",
     task_id: current.id,
+    tidy_task_id: current.id,
     step_id: stepId,
+    reason: complete
+      ? `${current.title.trim() || "Tidy quest"} — ${step.title.trim() || "Micro-step"}`
+      : current.title.trim() || "Tidy quest",
+    note: complete
+      ? `${current.title.trim() || "Tidy quest"} — ${step.title.trim() || "Micro-step"}`
+      : current.title.trim() || "Tidy quest",
   });
 
   if (logRes.error) {
@@ -793,6 +851,9 @@ export async function toggleTidyTaskComplete(
     points: complete ? current.points : -current.points,
     kind: complete ? "task_complete" : "task_undo",
     task_id: current.id,
+    tidy_task_id: current.id,
+    reason: current.title.trim() || "Tidy quest",
+    note: current.title.trim() || "Tidy quest",
   });
 
   if (logRes.error) {

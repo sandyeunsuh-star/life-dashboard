@@ -3,6 +3,7 @@
 create table if not exists public.tidy_goals (
   user_id uuid primary key references auth.users (id) on delete cascade,
   daily_goal integer not null default 50 check (daily_goal > 0),
+  weekly_goal integer not null default 300 check (weekly_goal > 0),
   monthly_goal integer not null default 1200 check (monthly_goal > 0),
   updated_at timestamptz not null default now()
 );

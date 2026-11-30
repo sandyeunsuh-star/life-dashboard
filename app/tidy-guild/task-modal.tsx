@@ -324,7 +324,17 @@ function TaskModalFields(props: {
           min={1}
           placeholder="Custom points"
           value={props.customPoints}
-          onChange={(e) => props.onCustomPointsChange(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (/^\d*$/.test(next)) props.onCustomPointsChange(next);
+          }}
+          onBlur={() => {
+            if (props.customPoints !== "") {
+              props.onCustomPointsChange(
+                String(Math.max(1, Number.parseInt(props.customPoints, 10) || 1)),
+              );
+            }
+          }}
           className={formInputMdClass}
         />
       </div>

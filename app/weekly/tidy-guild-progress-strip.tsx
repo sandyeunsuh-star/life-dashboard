@@ -9,6 +9,7 @@ import type { TidyGoalProgress } from "@/lib/supabase/types/tidy-goals";
 
 const DEFAULT_PROGRESS: TidyGoalProgress = {
   daily_goal: 50,
+  weekly_goal: 300,
   monthly_goal: 1200,
   today_points: 0,
   today_wins: 0,

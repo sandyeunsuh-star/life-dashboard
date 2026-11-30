@@ -5,25 +5,8 @@ import { SUPABASE_STORAGE_CACHE_CONTROL } from "./cache-control";
 
 export const GRATITUDE_IMAGES_BUCKET = "gratitude-images";
 
-function fileExtension(file: File): string {
-  const fromName = file.name.split(".").pop()?.toLowerCase();
-  if (fromName && /^[a-z0-9]+$/.test(fromName) && fromName.length <= 5) {
-    return fromName;
-  }
-  const subtype = file.type.split("/")[1];
-  if (subtype === "jpeg") return "jpg";
-  if (subtype && /^[a-z0-9.+]+$/.test(subtype)) {
-    return subtype.replace("svg+xml", "svg");
-  }
-  return "webp";
-}
-
-export function gratitudeImageObjectPath(
-  userId: string,
-  fileId: string,
-  file: File,
-) {
-  return `${userId}/${fileId}.${fileExtension(file)}`;
+export function gratitudeImageObjectPath(userId: string, fileId: string) {
+  return `${userId}/${fileId}.webp`;
 }
 
 export async function uploadGratitudeImage(
@@ -34,7 +17,7 @@ export async function uploadGratitudeImage(
   const result = await supabase.storage
     .from(GRATITUDE_IMAGES_BUCKET)
     .upload(objectPath, file, {
-      contentType: file.type || "image/jpeg",
+      contentType: "image/webp",
       cacheControl: SUPABASE_STORAGE_CACHE_CONTROL,
       upsert: true,
     });
@@ -61,12 +44,10 @@ export async function uploadGratitudeImageFromFile(
   supabase: SupabaseClient,
   userId: string,
   file: File,
-  entryId?: string,
+  _entryId?: string,
 ) {
-  const fileId = entryId
-    ? `${entryId}-${crypto.randomUUID()}`
-    : crypto.randomUUID();
-  const objectPath = gratitudeImageObjectPath(userId, fileId, file);
+  const fileId = crypto.randomUUID();
+  const objectPath = gratitudeImageObjectPath(userId, fileId);
   const upload = await uploadGratitudeImage(supabase, objectPath, file);
   if (upload.error) {
     return { publicUrl: null as string | null, error: upload.error };
