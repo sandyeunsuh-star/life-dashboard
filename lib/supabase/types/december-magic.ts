@@ -1,0 +1,34 @@
+export type DecemberMagicTraditionRow = {
+  id: string;
+  user_id: string;
+  idea: string;
+  details: string | null;
+  is_done: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DecemberMagicPhoto = {
+  url: string;
+  caption: string;
+};
+
+export type DecemberMagicEntryRow = {
+  id: string;
+  user_id: string;
+  year: number;
+  day_number: number;
+  story_headline: string | null;
+  story_text: string | null;
+  photos: DecemberMagicPhoto[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type UpsertDecemberMagicEntryInput = {
+  year: number;
+  day_number: number;
+  story_headline: string;
+  story_text: string;
+  photos: DecemberMagicPhoto[];
+};

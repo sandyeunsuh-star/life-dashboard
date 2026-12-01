@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Sparkles } from "lucide-react";
 
 import { SignOutButton } from "@/app/sign-out-button";
 
@@ -34,6 +35,8 @@ export function TopNav() {
     pathname === "/gratitude" || pathname.startsWith("/gratitude/");
   const adventuresActive =
     pathname === "/adventures" || pathname.startsWith("/adventures/");
+  const decemberMagicActive =
+    pathname === "/december-magic" || pathname.startsWith("/december-magic/");
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/95 backdrop-blur-sm">
@@ -72,6 +75,15 @@ export function TopNav() {
               className={navLinkClass(gratitudeActive)}
             >
               Gratitude
+            </Link>
+            <Link
+              href="/december-magic"
+              className={navLinkClass(decemberMagicActive)}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="size-3.5" aria-hidden />
+                December Magic
+              </span>
             </Link>
             <Link
               href="/adventures"
