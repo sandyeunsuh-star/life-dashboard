@@ -14,5 +14,6 @@ export const SEOUL_LINES: AdventureLine[] = [
   { name: "Suin-Bundang", short: "SB", color: "#F5A200" },
   { name: "Shinbundang", short: "DX", color: "#D4003B" },
   { name: "Airport Railroad", short: "AR", color: "#0090D2" },
+  { name: "Sillim Line", short: "SL", color: "#6789CA" },
   { name: "Custom", short: "?", color: "#78716C" },
 ];
