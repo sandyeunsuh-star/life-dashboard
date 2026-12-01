@@ -37,6 +37,48 @@ create policy "Users update own December Magic traditions"
 create policy "Users delete own December Magic traditions"
   on public.december_magic_traditions for delete using (auth.uid() = user_id);
 
+create table if not exists public.december_magic_movies (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  year integer not null,
+  title text not null,
+  note text,
+  poster_url text,
+  is_watched boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.december_magic_movies
+  add column if not exists poster_url text;
+
+create index if not exists december_magic_movies_user_year_created_idx
+  on public.december_magic_movies (user_id, year, created_at desc);
+
+alter table public.december_magic_movies enable row level security;
+
+drop policy if exists "Users read own December Magic movies"
+  on public.december_magic_movies;
+drop policy if exists "Users insert own December Magic movies"
+  on public.december_magic_movies;
+drop policy if exists "Users update own December Magic movies"
+  on public.december_magic_movies;
+drop policy if exists "Users delete own December Magic movies"
+  on public.december_magic_movies;
+
+create policy "Users read own December Magic movies"
+  on public.december_magic_movies for select
+  using (auth.uid() = user_id);
+create policy "Users insert own December Magic movies"
+  on public.december_magic_movies for insert
+  with check (auth.uid() = user_id);
+create policy "Users update own December Magic movies"
+  on public.december_magic_movies for update
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "Users delete own December Magic movies"
+  on public.december_magic_movies for delete
+  using (auth.uid() = user_id);
+
 create table if not exists public.december_magic_entries (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,

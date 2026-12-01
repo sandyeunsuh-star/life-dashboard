@@ -32,3 +32,28 @@ export async function uploadDecemberMagicImageFromFile(
     .getPublicUrl(objectPath);
   return { publicUrl: data.publicUrl, error: null };
 }
+
+export async function uploadDecemberMagicMoviePosterFromFile(
+  supabase: SupabaseClient,
+  userId: string,
+  file: File,
+) {
+  const objectPath = `${userId}/movies/${crypto.randomUUID()}.webp`;
+  const { error } = await supabase.storage
+    .from(DECEMBER_MAGIC_IMAGES_BUCKET)
+    .upload(objectPath, file, {
+      contentType: "image/webp",
+      cacheControl: "31536000",
+      upsert: true,
+    });
+
+  if (error) {
+    logSupabaseError("uploadDecemberMagicMoviePosterFromFile", error);
+    return { publicUrl: null, error };
+  }
+
+  const { data } = supabase.storage
+    .from(DECEMBER_MAGIC_IMAGES_BUCKET)
+    .getPublicUrl(objectPath);
+  return { publicUrl: data.publicUrl, error: null };
+}

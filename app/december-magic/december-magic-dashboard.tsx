@@ -2,6 +2,8 @@
 
 import imageCompression from "browser-image-compression";
 import {
+  ChevronDown,
+  ChevronUp,
   Check,
   ImagePlus,
   Sparkles,
@@ -15,18 +17,27 @@ import {
   useState,
 } from "react";
 
+import { ChristmasMoviesSidebar } from "@/app/december-magic/christmas-movies-sidebar";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import {
   addDecemberMagicTradition,
+  createDecemberMagicMovie,
   deleteDecemberMagicTradition,
+  deleteDecemberMagicMovie,
   setDecemberMagicTraditionDone,
-  updateDecemberMagicTraditionDetails,
+  toggleDecemberMagicMovieWatched,
+  updateDecemberMagicMovie,
+  updateDecemberMagicTradition,
   upsertDecemberMagicEntry,
 } from "@/lib/supabase/queries/december-magic";
-import { uploadDecemberMagicImageFromFile } from "@/lib/supabase/storage/december-magic-images";
+import {
+  uploadDecemberMagicImageFromFile,
+  uploadDecemberMagicMoviePosterFromFile,
+} from "@/lib/supabase/storage/december-magic-images";
 import type {
   DecemberMagicEntryRow,
+  DecemberMagicMovieRow,
   DecemberMagicPhoto,
   DecemberMagicTraditionRow,
 } from "@/lib/supabase/types/december-magic";
@@ -133,16 +144,19 @@ export function DecemberMagicDashboard({
   initialSelectedDay,
   initialTraditions,
   initialEntries,
+  initialMovies,
 }: {
   year: number;
   initialSelectedDay: number;
   initialTraditions: DecemberMagicTraditionRow[];
   initialEntries: DecemberMagicEntryRow[];
+  initialMovies: DecemberMagicMovieRow[];
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlsRef = useRef<string[]>([]);
   const [traditions, setTraditions] = useState(initialTraditions);
   const [entries, setEntries] = useState(initialEntries);
+  const [movies, setMovies] = useState(initialMovies);
   const [selectedDay, setSelectedDay] = useState(initialSelectedDay);
   const initialEntry = initialEntries.find(
     (entry) => entry.day_number === initialSelectedDay,
@@ -155,14 +169,17 @@ export function DecemberMagicDashboard({
   const [traditionDraft, setTraditionDraft] = useState("");
   const [traditionDetailsDraft, setTraditionDetailsDraft] = useState("");
   const [newTraditionDetailsOpen, setNewTraditionDetailsOpen] = useState(false);
-  const [openTraditionId, setOpenTraditionId] = useState<string | null>(null);
-  const [editingTraditionDetailsId, setEditingTraditionDetailsId] = useState<
-    string | null
-  >(null);
-  const [savingTraditionDetailsId, setSavingTraditionDetailsId] = useState<
-    string | null
-  >(null);
-  const pendingDetailsValuesRef = useRef(new Map<string, string>());
+  const [editingTradition, setEditingTradition] = useState<{
+    id: string;
+    title: string;
+    details: string;
+  } | null>(null);
+  const [traditionsCollapsed, setTraditionsCollapsed] = useState(false);
+  const [traditionsNotesCollapsed, setTraditionsNotesCollapsed] =
+    useState(false);
+  const [savingTraditionId, setSavingTraditionId] = useState<string | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
   const [processingPhotos, setProcessingPhotos] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -180,16 +197,12 @@ export function DecemberMagicDashboard({
     setFeedback({ message, error });
   }, []);
 
-  function toggleTraditionCard(tradition: DecemberMagicTraditionRow) {
-    if (openTraditionId === tradition.id) {
-      setOpenTraditionId(null);
-      setEditingTraditionDetailsId(null);
-      return;
-    }
-    setOpenTraditionId(tradition.id);
-    setEditingTraditionDetailsId(
-      tradition.details?.trim() ? null : tradition.id,
-    );
+  function editTradition(tradition: DecemberMagicTraditionRow) {
+    setEditingTradition({
+      id: tradition.id,
+      title: tradition.idea,
+      details: tradition.details ?? "",
+    });
   }
 
   const updatePhoto = useCallback(
@@ -436,40 +449,32 @@ export function DecemberMagicDashboard({
     showFeedback("A little December idea was added.");
   }
 
-  async function saveTraditionDetails(id: string, details: string) {
-    if (pendingDetailsValuesRef.current.get(id) === details) return;
-    pendingDetailsValuesRef.current.set(id, details);
-    setSavingTraditionDetailsId(id);
-    const result = await updateDecemberMagicTraditionDetails(
+  async function saveTradition(id: string) {
+    if (!editingTradition || editingTradition.id !== id || savingTraditionId) {
+      return;
+    }
+    const { title, details } = editingTradition;
+    setSavingTraditionId(id);
+    const result = await updateDecemberMagicTradition(
       createBrowserClientInstance(),
       id,
+      title,
       details,
     );
-    setSavingTraditionDetailsId((current) => (current === id ? null : current));
+    setSavingTraditionId((current) => (current === id ? null : current));
     if (result.error || !result.data) {
-      if (pendingDetailsValuesRef.current.get(id) === details) {
-        pendingDetailsValuesRef.current.delete(id);
-      }
       showFeedback(
-        formatSupabaseError(result.error ?? "Could not save those details."),
+        formatSupabaseError(result.error ?? "Could not save that tradition."),
         true,
       );
       return;
     }
-    if (pendingDetailsValuesRef.current.get(id) === details) {
-      pendingDetailsValuesRef.current.delete(id);
-    }
     setTraditions((current) =>
       current.map((item) =>
-        item.id === id
-          ? {
-              ...result.data!,
-              details:
-                item.details === details ? result.data!.details : item.details,
-            }
-          : item,
+        item.id === id ? result.data! : item,
       ),
     );
+    setEditingTradition((current) => (current?.id === id ? null : current));
   }
 
   async function toggleTradition(tradition: DecemberMagicTraditionRow) {
@@ -491,18 +496,147 @@ export function DecemberMagicDashboard({
   }
 
   async function removeTradition(tradition: DecemberMagicTraditionRow) {
+    const originalIndex = traditions.findIndex(
+      (item) => item.id === tradition.id,
+    );
+    setTraditions((current) =>
+      current.filter((item) => item.id !== tradition.id),
+    );
+    setEditingTradition((current) =>
+      current?.id === tradition.id ? null : current,
+    );
     const result = await deleteDecemberMagicTradition(
       createBrowserClientInstance(),
       tradition.id,
     );
     if (result.error) {
+      setTraditions((current) =>
+        current.some((item) => item.id === tradition.id)
+          ? current
+          : [
+              ...current.slice(0, originalIndex),
+              tradition,
+              ...current.slice(originalIndex),
+            ],
+      );
       showFeedback(formatSupabaseError(result.error), true);
       return;
     }
-    setTraditions((current) =>
-      current.filter((item) => item.id !== tradition.id),
-    );
     showFeedback("Tradition removed.");
+  }
+
+  async function uploadMoviePoster(file: File): Promise<string | null> {
+    const supabase = createBrowserClientInstance();
+    const { user, error: authError } = await requireAuthUser(supabase);
+    if (authError || !user) {
+      showFeedback(
+        formatSupabaseError(authError ?? "Not signed in"),
+        true,
+      );
+      return null;
+    }
+    const result = await uploadDecemberMagicMoviePosterFromFile(
+      supabase,
+      user.id,
+      file,
+    );
+    if (result.error || !result.publicUrl) {
+      showFeedback(
+        formatSupabaseError(result.error ?? "Could not upload the poster."),
+        true,
+      );
+      return null;
+    }
+    return result.publicUrl;
+  }
+
+  async function addMovie(
+    title: string,
+    note: string,
+    posterFile: File | null,
+  ): Promise<boolean> {
+    const posterUrl = posterFile ? await uploadMoviePoster(posterFile) : null;
+    if (posterFile && !posterUrl) return false;
+    const result = await createDecemberMagicMovie(
+      createBrowserClientInstance(),
+      { year, title, note, poster_url: posterUrl },
+    );
+    if (result.error || !result.data) {
+      showFeedback(
+        formatSupabaseError(result.error ?? "Could not add that movie."),
+        true,
+      );
+      return false;
+    }
+    setMovies((current) => [result.data!, ...current]);
+    return true;
+  }
+
+  async function updateMovie(
+    movieId: string,
+    title: string,
+    note: string,
+    posterUrl: string | null,
+    posterFile: File | null,
+  ): Promise<boolean> {
+    const uploadedPosterUrl = posterFile
+      ? await uploadMoviePoster(posterFile)
+      : posterUrl;
+    if (posterFile && !uploadedPosterUrl) return false;
+    const result = await updateDecemberMagicMovie(
+      createBrowserClientInstance(),
+      {
+        id: movieId,
+        year,
+        title,
+        note,
+        poster_url: uploadedPosterUrl,
+      },
+    );
+    if (result.error || !result.data) {
+      showFeedback(
+        formatSupabaseError(result.error ?? "Could not update that movie."),
+        true,
+      );
+      return false;
+    }
+    setMovies((current) =>
+      current.map((item) => (item.id === movieId ? result.data! : item)),
+    );
+    return true;
+  }
+
+  async function toggleMovieWatched(movie: DecemberMagicMovieRow) {
+    const result = await toggleDecemberMagicMovieWatched(
+      createBrowserClientInstance(),
+      movie.id,
+      year,
+      !movie.is_watched,
+    );
+    if (result.error || !result.data) {
+      showFeedback(
+        formatSupabaseError(result.error ?? "Could not update that movie."),
+        true,
+      );
+      return;
+    }
+    setMovies((current) =>
+      current.map((item) => (item.id === movie.id ? result.data! : item)),
+    );
+  }
+
+  async function removeMovie(movie: DecemberMagicMovieRow): Promise<boolean> {
+    const result = await deleteDecemberMagicMovie(
+      createBrowserClientInstance(),
+      movie.id,
+      year,
+    );
+    if (result.error) {
+      showFeedback(formatSupabaseError(result.error), true);
+      return false;
+    }
+    setMovies((current) => current.filter((item) => item.id !== movie.id));
+    return true;
   }
 
   return (
@@ -521,12 +655,51 @@ export function DecemberMagicDashboard({
 
       <section aria-labelledby="traditions-heading">
         <div className="mb-4">
-          <h2
-            id="traditions-heading"
-            className="font-serif text-2xl font-medium tracking-tight text-stone-900"
-          >
-            Festive Traditions
-          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2
+              id="traditions-heading"
+              className="font-serif text-xl font-medium tracking-tight text-stone-900"
+            >
+              Festive Traditions
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {!traditionsCollapsed ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTraditionsNotesCollapsed((collapsed) => !collapsed)
+                  }
+                  aria-pressed={!traditionsNotesCollapsed}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white/80 px-3 py-1 text-xs font-medium text-stone-600 transition hover:bg-stone-50 hover:text-stone-900"
+                >
+                  {traditionsNotesCollapsed ? (
+                    <ChevronDown className="size-3.5" aria-hidden />
+                  ) : (
+                    <ChevronUp className="size-3.5" aria-hidden />
+                  )}
+                  {traditionsNotesCollapsed ? "Show notes" : "Hide notes"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() =>
+                  setTraditionsCollapsed((collapsed) => !collapsed)
+                }
+                aria-expanded={!traditionsCollapsed}
+                aria-controls="traditions-cards"
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white/80 px-3 py-1 text-xs font-medium text-stone-600 transition hover:bg-stone-50 hover:text-stone-900"
+              >
+                {traditionsCollapsed ? (
+                  <ChevronDown className="size-3.5" aria-hidden />
+                ) : (
+                  <ChevronUp className="size-3.5" aria-hidden />
+                )}
+                {traditionsCollapsed
+                  ? `Show traditions (${traditions.length})`
+                  : "Collapse cards"}
+              </button>
+            </div>
+          </div>
           <p className="mt-1 text-sm text-stone-600">
             Little rituals &amp; cozy December magic to savor
           </p>
@@ -570,145 +743,66 @@ export function DecemberMagicDashboard({
           ) : null}
         </div>
 
-        {traditions.length ? (
-          <ul className="flex snap-x gap-3 overflow-x-auto pb-3">
-            {traditions.map((tradition) => (
-              <li
-                key={tradition.id}
-                onClick={() => toggleTraditionCard(tradition)}
-                className={`group relative min-w-[210px] max-w-[240px] snap-start cursor-pointer rounded-2xl border border-stone-200/90 p-4 shadow-xs transition ${
-                  tradition.is_done
-                    ? "bg-[#FCFBF9] text-stone-500"
-                    : "bg-white text-stone-800"
-                }`}
-              >
-                <div
-                  role="group"
-                  tabIndex={0}
-                  aria-label={`Festive tradition: ${tradition.idea}. Details ${
-                    openTraditionId === tradition.id ? "open" : "closed"
-                  }; press Enter to toggle.`}
-                  onKeyDown={(event) => {
-                    if (
-                      event.target instanceof HTMLElement &&
-                      event.target.closest("button, textarea, input, a")
-                    ) {
-                      return;
-                    }
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      toggleTraditionCard(tradition);
-                    }
-                  }}
-                  className="cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                >
-                <p
-                  className={`min-h-12 pr-8 text-sm leading-relaxed ${
-                    tradition.is_done ? "line-through decoration-stone-300" : ""
-                  }`}
-                >
-                  {tradition.idea}
-                </p>
-                <div className="mt-3 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void toggleTradition(tradition);
-                    }}
-                    aria-label={
+        <div
+          id="traditions-cards"
+          aria-hidden={traditionsCollapsed}
+          inert={traditionsCollapsed}
+          className={`grid overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+            traditionsCollapsed
+              ? "grid-rows-[0fr] opacity-0"
+              : "grid-rows-[1fr] opacity-100"
+          }`}
+        >
+          <div className="min-h-0 overflow-hidden">
+            {traditions.length ? (
+              <ul className="flex snap-x gap-3 overflow-x-auto pb-3">
+                {traditions.map((tradition) => (
+                  <li
+                    key={tradition.id}
+                    className={`group relative ${
+                      traditionsNotesCollapsed &&
+                      editingTradition?.id !== tradition.id
+                        ? "min-h-[104px]"
+                        : "min-h-[110px]"
+                    } min-w-[210px] max-w-[240px] snap-start rounded-2xl border border-stone-200/90 p-4 shadow-xs transition ${
                       tradition.is_done
-                        ? "Mark tradition not done"
-                        : "Mark tradition done"
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                      tradition.is_done
-                        ? "border-amber-200 bg-amber-50 text-amber-800"
-                        : "border-stone-200 text-stone-500 hover:border-amber-200 hover:text-amber-800"
+                        ? "bg-[#FCFBF9] text-stone-500"
+                        : "bg-white text-stone-800"
                     }`}
                   >
-                    {tradition.is_done ? (
-                      <Check className="size-3" aria-hidden />
-                    ) : (
-                      <Sparkles className="size-3" aria-hidden />
-                    )}
-                    {tradition.is_done ? "Undo" : "Savor"}
-                  </button>
-                  {tradition.is_done ? (
-                    <span className="text-[10px] font-medium text-amber-800">
-                      ✓ Done
-                    </span>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void removeTradition(tradition);
-                  }}
-                  aria-label={`Delete ${tradition.idea}`}
-                  className="absolute right-2 top-2 rounded-md p-1 text-stone-400 opacity-0 transition hover:bg-stone-100 hover:text-stone-700 focus:opacity-100 focus:outline-none group-hover:opacity-100"
-                >
-                  <span aria-hidden>×</span>
-                </button>
-                {openTraditionId === tradition.id ? (
-                  <div
-                    className="mt-4 border-t border-stone-200/80 pt-3"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {editingTraditionDetailsId !== tradition.id ? (
-                      <>
-                        {tradition.details?.trim() ? (
-                          <p className="whitespace-pre-line text-xs leading-relaxed text-stone-600">
-                            {tradition.details}
-                          </p>
-                        ) : null}
-                        <div className="mt-2 flex justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setOpenTraditionId(null);
-                            }}
-                            className="rounded-md px-2 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100"
-                          >
-                            Done
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setEditingTraditionDetailsId(tradition.id);
-                            }}
-                            className="rounded-md px-2 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900"
-                          >
-                            {tradition.details?.trim() ? "Edit" : "Add details"}
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <>
+                    {editingTradition?.id === tradition.id ? (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void saveTradition(tradition.id);
+                        }}
+                        className="space-y-2"
+                      >
                         <label className="block">
-                          <span className="mb-1.5 block font-mono text-[9px] font-medium tracking-[0.16em] text-stone-500 uppercase">
-                            Details
-                          </span>
-                          <textarea
+                          <span className="sr-only">Tradition title</span>
+                          <input
                             autoFocus
-                            value={tradition.details ?? ""}
-                            onChange={(event) => {
-                              const details = event.target.value;
-                              setTraditions((current) =>
-                                current.map((item) =>
-                                  item.id === tradition.id
-                                    ? { ...item, details }
-                                    : item,
-                                ),
-                              );
-                            }}
-                            onBlur={(event) =>
-                              void saveTraditionDetails(
-                                tradition.id,
-                                event.currentTarget.value,
+                            value={editingTradition.title}
+                            onChange={(event) =>
+                              setEditingTradition((current) =>
+                                current?.id === tradition.id
+                                  ? { ...current, title: event.target.value }
+                                  : current,
+                              )
+                            }
+                            aria-label="Tradition title"
+                            className="w-full rounded-md border border-stone-200 bg-[#FCFBF9] px-2 py-1.5 text-sm text-stone-800 focus:border-stone-400 focus:outline-none"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="sr-only">Tradition details</span>
+                          <textarea
+                            value={editingTradition.details}
+                            onChange={(event) =>
+                              setEditingTradition((current) =>
+                                current?.id === tradition.id
+                                  ? { ...current, details: event.target.value }
+                                  : current,
                               )
                             }
                             onKeyDown={(event) => {
@@ -717,68 +811,117 @@ export function DecemberMagicDashboard({
                                 event.key === "Enter"
                               ) {
                                 event.preventDefault();
-                                void saveTraditionDetails(
-                                  tradition.id,
-                                  event.currentTarget.value,
-                                );
-                                setEditingTraditionDetailsId(null);
+                                void saveTradition(tradition.id);
                               }
                             }}
                             placeholder="Add notes, supplies, or links..."
                             rows={3}
+                            aria-label="Tradition details"
                             className="w-full resize-y rounded-lg border border-stone-200 bg-[#FCFBF9] px-2.5 py-2 text-xs leading-relaxed text-stone-700 placeholder:text-stone-400 focus:border-stone-400 focus:outline-none"
                           />
                         </label>
-                        <div className="mt-2 flex items-center justify-between">
-                          <span className="text-[10px] text-stone-400">
-                            {savingTraditionDetailsId === tradition.id
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingTradition(null)}
+                            disabled={savingTraditionId === tradition.id}
+                            className="rounded-md px-2 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingTraditionId === tradition.id}
+                            className="rounded-md bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-stone-700 disabled:opacity-50"
+                          >
+                            {savingTraditionId === tradition.id
                               ? "Saving…"
-                              : "Saves on blur · ⌘↵ / Ctrl+↵ to save"}
-                          </span>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setOpenTraditionId(null);
-                                setEditingTraditionDetailsId(null);
-                              }}
-                              className="rounded-md px-2 py-1 text-[11px] font-medium text-stone-500 hover:bg-stone-100"
-                            >
-                              Done
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                void saveTraditionDetails(
-                                  tradition.id,
-                                  tradition.details ?? "",
-                                );
-                                setEditingTraditionDetailsId(null);
-                              }}
-                              className="rounded-md px-2 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-100 hover:text-stone-900"
-                            >
-                              Save
-                            </button>
-                          </div>
+                              : "Save"}
+                          </button>
                         </div>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => editTradition(tradition)}
+                          aria-label={`Edit tradition title: ${tradition.idea}`}
+                          className={`min-h-12 w-full cursor-pointer pr-14 text-left text-sm leading-relaxed transition hover:text-stone-600 ${
+                            tradition.is_done
+                              ? "line-through decoration-stone-300"
+                              : ""
+                          }`}
+                        >
+                          {tradition.idea}
+                        </button>
+                        <div className="mt-3 flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() => void toggleTradition(tradition)}
+                            aria-label={
+                              tradition.is_done
+                                ? "Mark tradition not done"
+                                : "Mark tradition done"
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                              tradition.is_done
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : "border-stone-200 text-stone-500 hover:border-amber-200 hover:text-amber-800"
+                            }`}
+                          >
+                            {tradition.is_done ? (
+                              <Check className="size-3" aria-hidden />
+                            ) : (
+                              <Sparkles className="size-3" aria-hidden />
+                            )}
+                            {tradition.is_done ? "Undo" : "Savor"}
+                          </button>
+                          {tradition.is_done ? (
+                            <span className="text-[10px] font-medium text-amber-800">
+                              ✓ Done
+                            </span>
+                          ) : null}
+                        </div>
+                        {tradition.details?.trim() &&
+                        !traditionsNotesCollapsed ? (
+                          <p className="mt-3 whitespace-pre-line border-t border-stone-100 pt-3 text-xs leading-relaxed text-stone-600">
+                            {tradition.details}
+                          </p>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => editTradition(tradition)}
+                          className="mt-2 text-[11px] font-medium text-stone-500 transition hover:text-stone-800"
+                        >
+                          {tradition.details?.trim() ? "Edit" : "+ Add note"}
+                        </button>
                       </>
                     )}
-                  </div>
-                ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-2xl border border-dashed border-stone-300 bg-white/60 px-4 py-7 text-center text-sm text-stone-500">
-            Your little rituals will gather here.
-          </p>
-        )}
+                    <div className="absolute right-2 top-2 flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => void removeTradition(tradition)}
+                        aria-label={`Delete ${tradition.idea}`}
+                        className="rounded-md p-1 text-stone-400 opacity-100 transition hover:bg-stone-100 hover:text-red-600 focus:opacity-100 focus:outline-none sm:opacity-0 sm:group-hover:opacity-100"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-2xl border border-dashed border-stone-300 bg-white/60 px-4 py-7 text-center text-sm text-stone-500">
+                Your little rituals will gather here.
+              </p>
+            )}
+          </div>
+        </div>
       </section>
 
-      <section className="mt-10" aria-labelledby="journal-heading">
+      <div className="mt-10 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
+        <div className="min-w-0 space-y-10">
+      <section aria-labelledby="journal-heading">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
             <h2
@@ -978,7 +1121,7 @@ export function DecemberMagicDashboard({
         </article>
       </section>
 
-      <section className="mt-10" aria-labelledby="shelf-heading">
+      <section aria-labelledby="shelf-heading">
         <div className="mb-4 flex items-end justify-between border-b border-stone-200 pb-3">
           <div>
             <h2
@@ -1060,6 +1203,15 @@ export function DecemberMagicDashboard({
           </div>
         )}
       </section>
+        </div>
+        <ChristmasMoviesSidebar
+          movies={movies}
+          onAddMovie={addMovie}
+          onUpdateMovie={updateMovie}
+          onToggleWatched={toggleMovieWatched}
+          onDeleteMovie={removeMovie}
+        />
+      </div>
 
       {feedback ? (
         <div

@@ -4,8 +4,11 @@ import { logSupabaseError } from "../errors";
 import { requireAuthUser } from "../require-auth-user";
 import type {
   DecemberMagicEntryRow,
+  CreateDecemberMagicMovieInput,
+  DecemberMagicMovieRow,
   DecemberMagicPhoto,
   DecemberMagicTraditionRow,
+  UpdateDecemberMagicMovieInput,
   UpsertDecemberMagicEntryInput,
 } from "../types/december-magic";
 
@@ -13,6 +16,8 @@ const TRADITION_SELECT =
   "id, user_id, idea, details, is_done, created_at, updated_at";
 const ENTRY_SELECT =
   "id, user_id, year, day_number, story_headline, story_text, photos, created_at, updated_at";
+const MOVIE_SELECT =
+  "id, user_id, year, title, note, poster_url, is_watched, created_at, updated_at";
 
 function normalizeTradition(
   row: Record<string, unknown>,
@@ -23,6 +28,20 @@ function normalizeTradition(
     idea: row.idea as string,
     details: typeof row.details === "string" ? row.details : null,
     is_done: Boolean(row.is_done),
+    created_at: row.created_at as string,
+    updated_at: row.updated_at as string,
+  };
+}
+
+function normalizeMovie(row: Record<string, unknown>): DecemberMagicMovieRow {
+  return {
+    id: row.id as string,
+    user_id: row.user_id as string,
+    year: Number(row.year),
+    title: row.title as string,
+    note: typeof row.note === "string" ? row.note : null,
+    poster_url: typeof row.poster_url === "string" ? row.poster_url : null,
+    is_watched: Boolean(row.is_watched),
     created_at: row.created_at as string,
     updated_at: row.updated_at as string,
   };
@@ -101,6 +120,137 @@ export async function fetchDecemberMagicSnapshot(
   };
 }
 
+export async function listDecemberMagicMovies(
+  supabase: SupabaseClient,
+  year: number,
+) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const { data, error } = await supabase
+    .from("december_magic_movies")
+    .select(MOVIE_SELECT)
+    .eq("user_id", user.id)
+    .eq("year", year)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    logSupabaseError("listDecemberMagicMovies", error);
+    return { data: null, error };
+  }
+  return {
+    data: (data ?? []).map((row) =>
+      normalizeMovie(row as Record<string, unknown>),
+    ),
+    error: null,
+  };
+}
+
+export async function createDecemberMagicMovie(
+  supabase: SupabaseClient,
+  input: CreateDecemberMagicMovieInput,
+) {
+  const title = input.title.trim();
+  if (!title) {
+    return { data: null, error: { message: "Add a movie title first." } };
+  }
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const { data, error } = await supabase
+    .from("december_magic_movies")
+    .insert({
+      user_id: user.id,
+      year: input.year,
+      title,
+      note: input.note?.trim() || null,
+      poster_url: input.poster_url?.trim() || null,
+    })
+    .select(MOVIE_SELECT)
+    .single();
+
+  if (error) {
+    logSupabaseError("createDecemberMagicMovie", error);
+    return { data: null, error };
+  }
+  return { data: normalizeMovie(data as Record<string, unknown>), error: null };
+}
+
+export async function toggleDecemberMagicMovieWatched(
+  supabase: SupabaseClient,
+  id: string,
+  year: number,
+  isWatched: boolean,
+) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const { data, error } = await supabase
+    .from("december_magic_movies")
+    .update({ is_watched: isWatched, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .eq("year", year)
+    .select(MOVIE_SELECT)
+    .single();
+
+  if (error) {
+    logSupabaseError("toggleDecemberMagicMovieWatched", error);
+    return { data: null, error };
+  }
+  return { data: normalizeMovie(data as Record<string, unknown>), error: null };
+}
+
+export async function updateDecemberMagicMovie(
+  supabase: SupabaseClient,
+  input: UpdateDecemberMagicMovieInput,
+) {
+  const title = input.title.trim();
+  if (!title) {
+    return { data: null, error: { message: "Movie title cannot be empty." } };
+  }
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const { data, error } = await supabase
+    .from("december_magic_movies")
+    .update({
+      title,
+      note: input.note?.trim() || null,
+      poster_url: input.poster_url?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.id)
+    .eq("user_id", user.id)
+    .eq("year", input.year)
+    .select(MOVIE_SELECT)
+    .single();
+
+  if (error) {
+    logSupabaseError("updateDecemberMagicMovie", error);
+    return { data: null, error };
+  }
+  return { data: normalizeMovie(data as Record<string, unknown>), error: null };
+}
+
+export async function deleteDecemberMagicMovie(
+  supabase: SupabaseClient,
+  id: string,
+  year: number,
+) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { error: authError };
+
+  const { error } = await supabase
+    .from("december_magic_movies")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .eq("year", year);
+  if (error) logSupabaseError("deleteDecemberMagicMovie", error);
+  return { error };
+}
+
 export async function addDecemberMagicTradition(
   supabase: SupabaseClient,
   idea: string,
@@ -130,17 +280,24 @@ export async function addDecemberMagicTradition(
   return { data: normalizeTradition(data as Record<string, unknown>), error: null };
 }
 
-export async function updateDecemberMagicTraditionDetails(
+export async function updateDecemberMagicTradition(
   supabase: SupabaseClient,
   id: string,
+  title: string,
   details: string,
 ) {
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) return { data: null, error: authError };
 
+  const trimmedTitle = title.trim();
+  if (!trimmedTitle) {
+    return { data: null, error: { message: "Add a title for this tradition." } };
+  }
+
   const { data, error } = await supabase
     .from("december_magic_traditions")
     .update({
+      idea: trimmedTitle,
       details: details.trim() || null,
       updated_at: new Date().toISOString(),
     })
@@ -150,7 +307,7 @@ export async function updateDecemberMagicTraditionDetails(
     .single();
 
   if (error) {
-    logSupabaseError("updateDecemberMagicTraditionDetails", error);
+    logSupabaseError("updateDecemberMagicTradition", error);
     return { data: null, error };
   }
   return { data: normalizeTradition(data as Record<string, unknown>), error: null };

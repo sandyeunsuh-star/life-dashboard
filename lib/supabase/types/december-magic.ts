@@ -8,6 +8,33 @@ export type DecemberMagicTraditionRow = {
   updated_at: string;
 };
 
+export type DecemberMagicMovieRow = {
+  id: string;
+  user_id: string;
+  year: number;
+  title: string;
+  note: string | null;
+  poster_url: string | null;
+  is_watched: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateDecemberMagicMovieInput = {
+  year: number;
+  title: string;
+  note?: string | null;
+  poster_url?: string | null;
+};
+
+export type UpdateDecemberMagicMovieInput = {
+  id: string;
+  year: number;
+  title: string;
+  note: string | null;
+  poster_url: string | null;
+};
+
 export type DecemberMagicPhoto = {
   url: string;
   caption: string;
