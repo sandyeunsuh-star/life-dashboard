@@ -16,6 +16,8 @@ export type InsertTidyPointLogInput = {
   habit_id?: string | null;
   gratitude_entry_id?: string | null;
   home_lab_item_id?: string | null;
+  ledger_win_id?: string | null;
+  persist_reason?: boolean;
   note?: string | null;
   reason?: string | null;
   /** Override ledger timestamp (e.g. local noon on a past day). */
@@ -41,6 +43,12 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
     home_lab_item_id: input.home_lab_item_id ?? null,
     note: input.note?.trim() || input.reason?.trim() || null,
   };
+  if (input.ledger_win_id) {
+    row.ledger_win_id = input.ledger_win_id;
+  }
+  if (input.persist_reason) {
+    row.reason = input.reason?.trim() || null;
+  }
   if (input.created_at) {
     row.created_at = input.created_at;
   }

@@ -6,7 +6,7 @@ export const CREATIVE_ROOM_SECTIONS = [
   {
     id: "collections",
     label: "Collections",
-    href: "/designer",
+    href: "/creative-room",
   },
   {
     id: "knitting",

@@ -21,9 +21,14 @@ export function TopNav() {
   const weeklyActive = pathname === "/";
   const tidyActive =
     pathname === "/tidy-guild" || pathname.startsWith("/tidy-guild/");
-  const vaultActive =
-    pathname === "/vault" || pathname.startsWith("/vault/");
+  const moneyJarActive =
+    pathname === "/vault" ||
+    pathname.startsWith("/vault/") ||
+    pathname === "/money-jar" ||
+    pathname.startsWith("/money-jar/");
   const designerActive =
+    pathname === "/creative-room" ||
+    pathname.startsWith("/creative-room/") ||
     pathname === "/designer" ||
     pathname.startsWith("/designer/") ||
     pathname.startsWith("/collections/");
@@ -61,10 +66,13 @@ export function TopNav() {
             <Link href="/home-lab" className={navLinkClass(homeLabActive)}>
               Home Lab
             </Link>
-            <Link href="/vault" className={navLinkClass(vaultActive)}>
-              The Vault
+            <Link
+              href="/money-jar/ledger"
+              className={navLinkClass(moneyJarActive)}
+            >
+              Money Jar
             </Link>
-            <Link href="/designer" className={navLinkClass(designerActive)}>
+            <Link href="/creative-room" className={navLinkClass(designerActive)}>
               Creative Room
             </Link>
             <Link href="/currents" className={navLinkClass(currentsActive)}>

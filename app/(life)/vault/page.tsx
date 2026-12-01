@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { VaultDashboard } from "@/app/vault/vault-dashboard";
+import { MoneyJarTabs } from "@/components/money-jar-tabs";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { fetchVaultSnapshot } from "@/lib/supabase/queries/vault";
 import { createServerClientInstance } from "@/lib/supabase/server";
@@ -20,6 +21,7 @@ async function VaultContent() {
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10 pb-28">
+      <MoneyJarTabs active="vault" />
       <VaultDashboard
         initial={
           data ?? {

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { SewingCornerDashboard } from "@/app/sewing/sewing-corner-dashboard";
 import { CreativeRoomSectionNav } from "@/components/creative-room-section-nav";
+import { CreativeRoomWorkspaceTabs } from "@/components/creative-room-workspace-tabs";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import {
   listSewingDesigners,
@@ -30,6 +31,7 @@ async function SewingContent() {
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
+      <CreativeRoomWorkspaceTabs active="projects" />
       <CreativeRoomSectionNav active="sewing" />
       <SewingCornerDashboard
         initialPatterns={patternsResult.data ?? []}

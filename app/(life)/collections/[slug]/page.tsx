@@ -44,7 +44,7 @@ async function CollectionContent({ slug }: { slug: string }) {
       <div className="border-b border-zinc-200/80 bg-white">
         <div className="mx-auto max-w-5xl px-6 py-3">
           <Link
-            href="/designer"
+            href="/creative-room"
             className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 transition hover:text-zinc-900"
           >
             <ArrowLeft className="size-4" aria-hidden />
