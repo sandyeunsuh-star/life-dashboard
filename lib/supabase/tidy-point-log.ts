@@ -17,6 +17,8 @@ export type InsertTidyPointLogInput = {
   gratitude_entry_id?: string | null;
   home_lab_item_id?: string | null;
   ledger_win_id?: string | null;
+  annual_goal_id?: string | null;
+  library_book_id?: string | null;
   persist_reason?: boolean;
   note?: string | null;
   reason?: string | null;
@@ -45,6 +47,12 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
   };
   if (input.ledger_win_id) {
     row.ledger_win_id = input.ledger_win_id;
+  }
+  if (input.annual_goal_id) {
+    row.annual_goal_id = input.annual_goal_id;
+  }
+  if (input.library_book_id) {
+    row.library_book_id = input.library_book_id;
   }
   if (input.persist_reason) {
     row.reason = input.reason?.trim() || null;

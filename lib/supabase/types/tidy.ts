@@ -26,7 +26,9 @@ export type TidyPointLogKind =
   | "habit_graduation"
   | "gratitude"
   | "home_lab"
-  | "ledger_win";
+  | "ledger_win"
+  | "annual_goal"
+  | "library_book";
 
 export type TidyTask = {
   id: string;
@@ -77,6 +79,8 @@ export type TidyPointLog = {
   tidy_task_id: string | null;
   home_lab_item_id: string | null;
   ledger_win_id: string | null;
+  annual_goal_id: string | null;
+  library_book_id: string | null;
   reason: string | null;
   note: string | null;
   created_at: string;

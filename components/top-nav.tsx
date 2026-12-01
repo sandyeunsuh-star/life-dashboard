@@ -40,6 +40,9 @@ export function TopNav() {
     pathname === "/gratitude" || pathname.startsWith("/gratitude/");
   const adventuresActive =
     pathname === "/adventures" || pathname.startsWith("/adventures/");
+  const goalsActive = pathname === "/goals" || pathname.startsWith("/goals/");
+  const libraryActive =
+    pathname === "/library" || pathname.startsWith("/library/");
   const decemberMagicActive =
     pathname === "/december-magic" || pathname.startsWith("/december-magic/");
 
@@ -98,6 +101,12 @@ export function TopNav() {
               className={navLinkClass(adventuresActive)}
             >
               Adventures
+            </Link>
+            <Link href="/goals" className={navLinkClass(goalsActive)}>
+              Goals
+            </Link>
+            <Link href="/library" className={navLinkClass(libraryActive)}>
+              The Library
             </Link>
           </nav>
         </div>
