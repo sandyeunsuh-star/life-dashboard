@@ -1,16 +1,18 @@
 "use client";
 
-import { ArrowDownToLine, Plus, ExternalLink } from "lucide-react";
+import { ArrowDownToLine, Check, Plus, ExternalLink } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { AdventureModal } from "@/app/adventures/adventure-modal";
 import { SEOUL_LINES } from "@/lib/adventures/lines";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
-import { deleteAdventure } from "@/lib/supabase/queries/adventures";
+import { deleteAdventure, upsertAdventure } from "@/lib/supabase/queries/adventures";
 import type { AdventureRow } from "@/lib/supabase/types/adventures";
+import { todayLocalDateIso } from "@/lib/tidy/backdate-dates";
 
-function formatStamp(date: string) {
+function formatStamp(date: string | null) {
+  if (!date) return "DATE TBD";
   const parsed = new Date(`${date}T12:00:00`);
   if (Number.isNaN(parsed.getTime())) return date;
   return parsed.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" }).toUpperCase();
@@ -53,14 +55,16 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
   const supabase = createBrowserClientInstance();
   const [entries, setEntries] = useState<AdventureRow[]>(initialEntries);
   const [lineFilter, setLineFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState<"all" | "visited" | "upcoming">("all");
   const [dateSort, setDateSort] = useState<"newest" | "oldest">("newest");
   const [view, setView] = useState<"archive" | "spread">("archive");
   const [modalEntry, setModalEntry] = useState<AdventureRow | null | "new">(null);
+  const [markingVisitedId, setMarkingVisitedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const chronologicalEntries = useMemo(() => {
-    return [...entries].sort((a, b) => {
-      const dateCompare = a.visit_date.localeCompare(b.visit_date);
+    return entries.filter((entry) => entry.status === "visited").sort((a, b) => {
+      const dateCompare = (a.visit_date ?? "").localeCompare(b.visit_date ?? "");
       if (dateCompare !== 0) return dateCompare;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
     });
@@ -73,21 +77,48 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
   }, [chronologicalEntries]);
 
   const filtered = useMemo(() => {
-    const matches = lineFilter === "All"
-      ? [...entries]
-      : entries.filter((entry) => stationLines(entry).includes(lineFilter));
+    const matches = entries.filter((entry) => {
+      const matchesLine =
+        lineFilter === "All" || stationLines(entry).includes(lineFilter);
+      const matchesStatus =
+        statusFilter === "all" || entry.status === statusFilter;
+      return matchesLine && matchesStatus;
+    });
     return matches.sort((a, b) => {
-      const dateCompare = a.visit_date.localeCompare(b.visit_date);
+      const dateCompare = (a.visit_date ?? "").localeCompare(b.visit_date ?? "");
       const tieCompare = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       if (dateSort === "newest") {
         return dateCompare !== 0 ? -dateCompare : -tieCompare;
       }
       return dateCompare !== 0 ? dateCompare : tieCompare;
     });
-  }, [entries, lineFilter, dateSort]);
+  }, [entries, lineFilter, statusFilter, dateSort]);
 
-  const uniqueStations = new Set(entries.map((entry) => entry.station_name.trim().toLowerCase())).size;
-  const uniqueLines = new Set(entries.flatMap((entry) => stationLines(entry))).size;
+  const upcomingEntries = useMemo(
+    () =>
+      filtered
+        .filter((entry) => entry.status === "upcoming")
+        .sort((a, b) => {
+          const dateA = a.visit_date ?? "9999-12-31";
+          const dateB = b.visit_date ?? "9999-12-31";
+          const dateCompare = dateA.localeCompare(dateB);
+          return dateCompare || a.created_at.localeCompare(b.created_at);
+        }),
+    [filtered],
+  );
+  const visitedFilteredEntries = useMemo(
+    () => filtered.filter((entry) => entry.status === "visited"),
+    [filtered],
+  );
+  const spreadEntries = visitedFilteredEntries;
+
+  const visitedEntries = entries.filter((entry) => entry.status === "visited");
+  const uniqueStations = new Set(visitedEntries.map((entry) => entry.station_name.trim().toLowerCase())).size;
+  const uniqueLines = new Set(visitedEntries.flatMap((entry) => stationLines(entry))).size;
+  const visibleEntryCount =
+    view === "archive"
+      ? upcomingEntries.length + visitedFilteredEntries.length
+      : spreadEntries.length;
 
   function showToast(message: string) {
     setToast(message);
@@ -105,9 +136,37 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
     setModalEntry(null);
   }
 
+  async function markVisited(entry: AdventureRow) {
+    setMarkingVisitedId(entry.id);
+    const { data, error } = await upsertAdventure(supabase, {
+      id: entry.id,
+      status: "visited",
+      station_name: entry.station_name,
+      hangul: entry.hangul,
+      subway_line: entry.subway_line,
+      subway_lines: entry.subway_lines,
+      line_color: entry.line_color,
+      visit_date: entry.visit_date ?? todayLocalDateIso(),
+      favorite_find: entry.favorite_find,
+      field_notes: entry.field_notes,
+      drive_url: entry.drive_url,
+      photo_urls: entry.photo_urls,
+      photo_captions: entry.photo_captions,
+    });
+    setMarkingVisitedId(null);
+    if (error || !data) {
+      showToast(formatSupabaseError(error));
+      return;
+    }
+    setEntries((current) =>
+      current.map((item) => (item.id === data.id ? data : item)),
+    );
+    showToast(`${entry.station_name} marked visited`);
+  }
+
   function exportBook() {
-    const ordered = [...entries].sort((a, b) => {
-      const dateCompare = a.visit_date.localeCompare(b.visit_date);
+    const ordered = entries.filter((entry) => entry.status === "visited").sort((a, b) => {
+      const dateCompare = (a.visit_date ?? "").localeCompare(b.visit_date ?? "");
       const tieCompare = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       if (dateSort === "newest") {
         return dateCompare !== 0 ? -dateCompare : -tieCompare;
@@ -170,48 +229,130 @@ export function AdventuresDashboard({ initialEntries }: { initialEntries: Advent
         </div>
       </section>
 
-      <div className="mt-5 flex items-center justify-between">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-lg border border-stone-200/90 bg-[#FCFBF9] p-1">
           <button type="button" onClick={() => setView("archive")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${view === "archive" ? "bg-zinc-900 text-white" : "text-stone-600"}`}>Archive stream</button>
           <button type="button" onClick={() => setView("spread")} className={`rounded-md px-3 py-1.5 text-xs font-medium ${view === "spread" ? "bg-zinc-900 text-white" : "text-stone-600"}`}>Photobook spread</button>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="inline-flex rounded-lg border border-stone-200/90 bg-[#FCFBF9] p-1">
+            {(["all", "visited", "upcoming"] as const).map((filter) => (
+              <button
+                key={filter}
+                type="button"
+                onClick={() => setStatusFilter(filter)}
+                aria-pressed={statusFilter === filter}
+                className={`rounded-md px-2.5 py-1 text-[10px] font-medium capitalize ${
+                  statusFilter === filter
+                    ? "bg-zinc-900 text-white"
+                    : "text-stone-600 hover:text-zinc-900"
+                }`}
+              >
+                {filter === "all" ? "All" : filter}
+              </button>
+            ))}
+          </div>
           <div className="inline-flex rounded-lg border border-stone-200/90 bg-[#FCFBF9] p-1">
             <button type="button" onClick={() => setDateSort("newest")} className={`rounded-md px-2.5 py-1 text-[10px] font-medium ${dateSort === "newest" ? "bg-zinc-900 text-white" : "text-stone-600 hover:text-zinc-900"}`}>Newest first</button>
             <button type="button" onClick={() => setDateSort("oldest")} className={`rounded-md px-2.5 py-1 text-[10px] font-medium ${dateSort === "oldest" ? "bg-zinc-900 text-white" : "text-stone-600 hover:text-zinc-900"}`}>Oldest first</button>
           </div>
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">{filtered.length} stops</span>
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-stone-400">{visibleEntryCount} stops</span>
         </div>
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="mt-5 rounded-xl border border-dashed border-stone-200/90 bg-[#FCFBF9] px-4 py-16 text-center"><p className="font-serif text-lg text-stone-600">No station logs yet.</p><button type="button" onClick={() => setModalEntry("new")} className="mt-3 text-sm font-medium text-zinc-800 underline underline-offset-4">Add the first stop</button></div>
+      {visibleEntryCount === 0 ? (
+        <div className="mt-5 rounded-xl border border-dashed border-stone-200/90 bg-[#FCFBF9] px-4 py-16 text-center">
+          <p className="font-serif text-lg text-stone-600">
+            {view === "spread"
+              ? "No visited station logs to preview."
+              : statusFilter === "upcoming"
+                ? "No upcoming station plans yet."
+                : statusFilter === "visited"
+                  ? "No visited station logs yet."
+                  : "No station logs yet."}
+          </p>
+          <button type="button" onClick={() => setModalEntry("new")} className="mt-3 text-sm font-medium text-zinc-800 underline underline-offset-4">Add a station</button>
+        </div>
       ) : view === "archive" ? (
-        <div className="mt-5 space-y-4">
-          {filtered.map((entry, index) => (
-            <article key={entry.id} onClick={() => setModalEntry(entry)} className="cursor-pointer rounded-xl border border-stone-200/90 bg-[#FCFBF9] p-5 transition hover:border-stone-300">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div>
-                    <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(stopNumbers.get(entry.id) ?? 0).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>
-                    <div className="mt-5 flex items-center gap-2">
-                      <h2 className="font-serif text-xl font-medium leading-tight text-zinc-900 sm:text-2xl">{entry.station_name}</h2>
-                      <LineBadges entry={entry} />
-                    </div>
-                    <KoreanSubheader hangul={entry.hangul} />
-                  </div>
+        <div className="mt-5 space-y-5">
+          {upcomingEntries.length > 0 ? (
+            <section className="space-y-3">
+              <div className="flex items-end justify-between gap-3 px-1">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-stone-500">Upcoming Stops</p>
+                  <p className="mt-1 font-serif text-sm italic text-stone-500">Plans waiting in the wings</p>
                 </div>
+                <span className="rounded-full border border-stone-200/90 bg-[#FCFBF9] px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-stone-500">
+                  {upcomingEntries.length} queued
+                </span>
               </div>
-              {entry.favorite_find ? <p className="mt-4 border-l-2 border-stone-300 pl-3 font-serif text-sm italic text-stone-700">{entry.favorite_find}</p> : null}
-              {entry.field_notes ? <p className="mt-3 max-w-2xl text-sm leading-relaxed text-stone-700">{entry.field_notes}</p> : null}
-              {entry.drive_url ? <a href={entry.drive_url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-stone-600 hover:text-zinc-900"><ExternalLink className="size-3" /> Google Drive album</a> : null}
-              {entry.photo_urls.length > 0 ? <div className="mt-4 flex flex-wrap gap-3">{entry.photo_urls.map((url, photoIndex) => <figure key={`${url}-${photoIndex}`} className="w-32 bg-white p-2 pb-4 shadow-sm ring-1 ring-stone-200"><img src={url} loading="lazy" alt="" className="aspect-[4/5] w-full object-cover" /><figcaption className="mt-2 min-h-6 text-[10px] leading-tight text-stone-600">{entry.photo_captions[photoIndex]}</figcaption></figure>)}</div> : null}
-            </article>
-          ))}
+              {upcomingEntries.map((entry) => (
+                <article key={entry.id} onClick={() => setModalEntry(entry)} className="cursor-pointer rounded-xl border border-stone-200/90 bg-[#FCFBF9] p-5 transition hover:border-stone-300">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="flex flex-wrap items-center gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-stone-500">
+                        <span className="rounded-full border border-amber-200 bg-amber-50/70 px-2 py-1 text-amber-800">Upcoming</span>
+                        <span>{stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")}</span>
+                        <span>· {entry.visit_date ? `TARGET ${formatStamp(entry.visit_date)}` : "DATE TBD"}</span>
+                      </p>
+                      <div className="mt-4 flex items-center gap-2">
+                        <h2 className="font-serif text-xl font-medium leading-tight text-zinc-900 sm:text-2xl">{entry.station_name}</h2>
+                        <LineBadges entry={entry} />
+                      </div>
+                      <KoreanSubheader hangul={entry.hangul} />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={markingVisitedId === entry.id}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void markVisited(entry);
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 text-xs font-medium text-stone-700 transition hover:border-emerald-300 hover:bg-emerald-50/70 hover:text-emerald-800 disabled:opacity-50"
+                    >
+                      <Check className="size-3.5" aria-hidden />
+                      {markingVisitedId === entry.id ? "Updating…" : "Mark Visited ✓"}
+                    </button>
+                  </div>
+                  {entry.favorite_find ? <p className="mt-4 border-l-2 border-stone-300 pl-3 font-serif text-sm italic text-stone-700">{entry.favorite_find}</p> : null}
+                  {entry.field_notes ? <p className="mt-3 max-w-2xl text-sm leading-relaxed text-stone-700">{entry.field_notes}</p> : null}
+                  {entry.drive_url ? <a href={entry.drive_url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-stone-600 hover:text-zinc-900"><ExternalLink className="size-3" /> Google Drive album</a> : null}
+                  {entry.photo_urls.length > 0 ? <div className="mt-4 flex flex-wrap gap-3">{entry.photo_urls.map((url, photoIndex) => <figure key={`${url}-${photoIndex}`} className="w-32 bg-white p-2 pb-4 shadow-sm ring-1 ring-stone-200"><img src={url} loading="lazy" alt="" className="aspect-[4/5] w-full object-cover" /><figcaption className="mt-2 min-h-6 text-[10px] leading-tight text-stone-600">{entry.photo_captions[photoIndex]}</figcaption></figure>)}</div> : null}
+                </article>
+              ))}
+            </section>
+          ) : null}
+          {visitedFilteredEntries.length > 0 ? (
+            <section className="space-y-4">
+              {upcomingEntries.length > 0 ? (
+                <p className="px-1 font-mono text-[10px] uppercase tracking-[0.2em] text-stone-500">Visited Stops</p>
+              ) : null}
+              {visitedFilteredEntries.map((entry) => (
+                <article key={entry.id} onClick={() => setModalEntry(entry)} className="cursor-pointer rounded-xl border border-stone-200/90 bg-[#FCFBF9] p-5 transition hover:border-stone-300">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div>
+                        <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(stopNumbers.get(entry.id) ?? 0).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>
+                        <div className="mt-5 flex items-center gap-2">
+                          <h2 className="font-serif text-xl font-medium leading-tight text-zinc-900 sm:text-2xl">{entry.station_name}</h2>
+                          <LineBadges entry={entry} />
+                        </div>
+                        <KoreanSubheader hangul={entry.hangul} />
+                      </div>
+                    </div>
+                  </div>
+                  {entry.favorite_find ? <p className="mt-4 border-l-2 border-stone-300 pl-3 font-serif text-sm italic text-stone-700">{entry.favorite_find}</p> : null}
+                  {entry.field_notes ? <p className="mt-3 max-w-2xl text-sm leading-relaxed text-stone-700">{entry.field_notes}</p> : null}
+                  {entry.drive_url ? <a href={entry.drive_url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-stone-600 hover:text-zinc-900"><ExternalLink className="size-3" /> Google Drive album</a> : null}
+                  {entry.photo_urls.length > 0 ? <div className="mt-4 flex flex-wrap gap-3">{entry.photo_urls.map((url, photoIndex) => <figure key={`${url}-${photoIndex}`} className="w-32 bg-white p-2 pb-4 shadow-sm ring-1 ring-stone-200"><img src={url} loading="lazy" alt="" className="aspect-[4/5] w-full object-cover" /><figcaption className="mt-2 min-h-6 text-[10px] leading-tight text-stone-600">{entry.photo_captions[photoIndex]}</figcaption></figure>)}</div> : null}
+                </article>
+              ))}
+            </section>
+          ) : null}
         </div>
       ) : (
         <div className="mt-5 space-y-5">
-          {filtered.map((entry) => (
+          {spreadEntries.map((entry) => (
             <article key={entry.id} onClick={() => setModalEntry(entry)} className="grid cursor-pointer overflow-hidden rounded-xl border border-stone-200/90 bg-[#FCFBF9] md:grid-cols-2">
               <section className="min-h-72 border-b border-stone-200/90 p-7 md:border-b-0 md:border-r">
                 <p className="font-mono text-[9px] uppercase tracking-[0.18em] text-stone-500">STOP NO. {String(stopNumbers.get(entry.id) ?? 0).padStart(2, "0")} · {stationLines(entry).map((lineName) => `LINE ${SEOUL_LINES.find((line) => line.name === lineName)?.short ?? lineName}`).join(" / ")} · {formatStamp(entry.visit_date)}</p>

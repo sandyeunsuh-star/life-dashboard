@@ -9,7 +9,7 @@ import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { upsertAdventure } from "@/lib/supabase/queries/adventures";
 import { adventureImageObjectPath, getAdventureImagePublicUrl, uploadAdventureImage } from "@/lib/supabase/storage/adventure-images";
-import type { AdventureRow } from "@/lib/supabase/types/adventures";
+import type { AdventureRow, AdventureStatus } from "@/lib/supabase/types/adventures";
 import { todayLocalDateIso } from "@/lib/tidy/backdate-dates";
 import { invokeFormSubmitHandler, useSaveKeyboardShortcut } from "@/lib/ui/use-save-keyboard-shortcut";
 
@@ -32,6 +32,7 @@ export function AdventureModal({
   const formId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [stationName, setStationName] = useState("");
+  const [status, setStatus] = useState<AdventureStatus>("visited");
   const [hangul, setHangul] = useState("");
   const [visitDate, setVisitDate] = useState(todayLocalDateIso());
   const [favoriteFind, setFavoriteFind] = useState("");
@@ -50,8 +51,11 @@ export function AdventureModal({
   useEffect(() => {
     if (!open) return;
     setStationName(entry?.station_name ?? "");
+    setStatus(entry?.status ?? "visited");
     setHangul(entry?.hangul ?? "");
-    setVisitDate(entry?.visit_date ?? todayLocalDateIso());
+    setVisitDate(
+      entry?.visit_date ?? (entry?.status === "upcoming" ? "" : todayLocalDateIso()),
+    );
     setFavoriteFind(entry?.favorite_find ?? "");
     setFieldNotes(entry?.field_notes ?? "");
     setDriveUrl(entry?.drive_url ?? "");
@@ -176,6 +180,10 @@ export function AdventureModal({
       setError("Station name is required.");
       return;
     }
+    if (status === "visited" && !visitDate) {
+      setError("Add a visit date for a visited station.");
+      return;
+    }
     setLoading(true);
     setError(null);
     const supabase = createBrowserClientInstance();
@@ -215,13 +223,14 @@ export function AdventureModal({
 
     const { data, error: saveError } = await upsertAdventure(supabase, {
       id: entry?.id,
+      status,
       station_name: stationName,
       hangul,
       subway_line: selectedLines[0] ?? "Line 2",
       subway_lines: selectedLines,
       line_color:
         SEOUL_LINES.find((line) => line.name === selectedLines[0])?.color ?? "#00A84D",
-      visit_date: visitDate,
+      visit_date: visitDate || null,
       favorite_find: favoriteFind,
       field_notes: fieldNotes,
       drive_url: driveUrl,
@@ -235,7 +244,7 @@ export function AdventureModal({
     }
     onSaved(data);
     onClose();
-  }, [stationName, hangul, visitDate, favoriteFind, fieldNotes, driveUrl, photoUrls, photoCaptions, pendingFiles, pendingCaptions, entry, onSaved, onClose, selectedLines]);
+  }, [stationName, status, hangul, visitDate, favoriteFind, fieldNotes, driveUrl, photoUrls, photoCaptions, pendingFiles, pendingCaptions, entry, onSaved, onClose, selectedLines]);
 
   useSaveKeyboardShortcut(open, loading, () => invokeFormSubmitHandler(handleSave));
 
@@ -254,6 +263,32 @@ export function AdventureModal({
           onSubmit={(event) => { event.preventDefault(); void handleSave(); }}
           className="space-y-5 overflow-y-auto px-6 py-5"
         >
+          <div className="flex items-center gap-1 rounded-xl border border-stone-200/90 bg-[#F7F5F2] p-1">
+            {(["visited", "upcoming"] as const).map((nextStatus) => (
+              <button
+                key={nextStatus}
+                type="button"
+                onClick={() => {
+                  setStatus(nextStatus);
+                  if (nextStatus === "upcoming" && !entry) {
+                    setVisitDate("");
+                  }
+                  if (nextStatus === "visited" && !visitDate) {
+                    setVisitDate(todayLocalDateIso());
+                  }
+                }}
+                aria-pressed={status === nextStatus}
+                className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  status === nextStatus
+                    ? "bg-white text-zinc-900 shadow-sm"
+                    : "text-stone-500 hover:text-stone-800"
+                }`}
+              >
+                {nextStatus === "visited" ? "Visited" : "Upcoming"}
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_160px]">
             <label className="flex flex-col gap-1.5"><span className={labelClass}>Station Name *</span><input className={inputClass} value={stationName} onChange={(event) => setStationName(event.target.value)} placeholder="Mangwon" required /></label>
             <label className="flex flex-col gap-1.5"><span className={labelClass}>Hangul</span><input className={inputClass} value={hangul} onChange={(event) => setHangul(event.target.value)} placeholder="망원" /></label>
@@ -280,11 +315,11 @@ export function AdventureModal({
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5"><span className={labelClass}>Visit Date</span><input type="date" max={todayLocalDateIso()} className={inputClass} value={visitDate} onChange={(event) => setVisitDate(event.target.value)} /></label>
+            <label className="flex flex-col gap-1.5"><span className={labelClass}>{status === "upcoming" ? "Target Date (optional)" : "Visit Date"}</span><input type="date" max={status === "visited" ? todayLocalDateIso() : undefined} required={status === "visited"} className={inputClass} value={visitDate} onChange={(event) => setVisitDate(event.target.value)} /></label>
             <label className="flex flex-col gap-1.5"><span className={labelClass}>Favorite Find</span><input className={inputClass} value={favoriteFind} onChange={(event) => setFavoriteFind(event.target.value)} placeholder="Salt bread bakery outside Exit 2" /></label>
           </div>
 
-          <label className="flex flex-col gap-1.5"><span className={labelClass}>Field Notes / Story</span><textarea rows={5} className="w-full resize-y rounded-lg border border-zinc-200 p-3 text-sm text-zinc-900" value={fieldNotes} onChange={(event) => setFieldNotes(event.target.value)} /></label>
+          <label className="flex flex-col gap-1.5"><span className={labelClass}>Field Notes / Story</span><textarea rows={5} className="w-full resize-y rounded-lg border border-zinc-200 p-3 text-sm text-zinc-900" value={fieldNotes} onChange={(event) => setFieldNotes(event.target.value)} placeholder={status === "upcoming" ? "Ideas, exits to check out, cafes or spots pinned for this stop..." : undefined} /></label>
           <label className="flex flex-col gap-1.5"><span className={labelClass}>Google Drive Album Link</span><input type="url" className={inputClass} value={driveUrl} onChange={(event) => setDriveUrl(event.target.value)} placeholder="https://drive.google.com/..." /></label>
 
           <div className="flex flex-col gap-1.5">

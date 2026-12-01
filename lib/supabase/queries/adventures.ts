@@ -4,7 +4,7 @@ import { logSupabaseError } from "../errors";
 import { requireAuthUser } from "../require-auth-user";
 import type { AdventureRow, UpsertAdventureInput } from "../types/adventures";
 
-const SELECT = "id, user_id, station_name, hangul, subway_line, subway_lines, line_color, visit_date, favorite_find, field_notes, drive_url, photo_urls, photo_captions, created_at, updated_at";
+const SELECT = "id, user_id, status, station_name, hangul, subway_line, subway_lines, line_color, visit_date, favorite_find, field_notes, drive_url, photo_urls, photo_captions, created_at, updated_at";
 
 function normalizeRow(row: Record<string, unknown>): AdventureRow {
   const urls = Array.isArray(row.photo_urls)
@@ -22,12 +22,13 @@ function normalizeRow(row: Record<string, unknown>): AdventureRow {
   return {
     id: row.id as string,
     user_id: row.user_id as string,
+    status: row.status === "upcoming" ? "upcoming" : "visited",
     station_name: row.station_name as string,
     hangul: (row.hangul as string | null) ?? null,
     subway_line: subwayLines[0] ?? legacyLine,
     subway_lines: subwayLines,
     line_color: row.line_color as string,
-    visit_date: row.visit_date as string,
+    visit_date: (row.visit_date as string | null) ?? null,
     favorite_find: (row.favorite_find as string | null) ?? null,
     field_notes: (row.field_notes as string | null) ?? null,
     drive_url: (row.drive_url as string | null) ?? null,
@@ -67,12 +68,13 @@ export async function upsertAdventure(supabase: SupabaseClient, input: UpsertAdv
   const primaryLine = subwayLines[0] ?? input.subway_line;
   const payload = {
     user_id: user.id,
+    status: input.status,
     station_name: input.station_name.trim(),
     hangul: input.hangul?.trim() || null,
     subway_line: primaryLine,
     subway_lines: subwayLines,
     line_color: input.line_color,
-    visit_date: input.visit_date,
+    visit_date: input.visit_date || null,
     favorite_find: input.favorite_find?.trim() || null,
     field_notes: input.field_notes?.trim() || null,
     drive_url: input.drive_url?.trim() || null,

@@ -3,12 +3,14 @@
 create table if not exists public.adventures (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
+  status text not null default 'visited'
+    check (status in ('visited', 'upcoming')),
   station_name text not null,
   hangul text,
   subway_line text not null,
   subway_lines jsonb not null default '[]'::jsonb,
   line_color text not null,
-  visit_date date not null,
+  visit_date date,
   favorite_find text,
   field_notes text,
   drive_url text,
