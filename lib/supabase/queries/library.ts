@@ -137,59 +137,7 @@ export async function fetchLibrarySnapshot(
   };
 }
 
-export async function saveLibraryBook(
-  supabase: SupabaseClient,
-  input: SaveLibraryBookInput,
-): Promise<{ data: SaveLibraryBookResult | null; error: PostgrestError | null }> {
-  if (!validInput(input)) {
-    return {
-      data: null,
-      error: {
-        message: "Check the book title, finished date, rating, and reward points.",
-        code: "validation_error",
-      } as PostgrestError,
-    };
-  }
-
-  const { user, error: userError } = await requireAuthUser(supabase);
-  if (userError || !user) return { data: null, error: authError(userError) };
-
-  const { data, error } = await supabase.rpc("save_library_book", {
-    p_id: input.id ?? null,
-    p_title: input.title.trim(),
-    p_author: input.author.trim() || null,
-    p_status: input.status,
-    p_cover_url: input.cover_url,
-    p_reward_points: input.reward_points,
-    p_finished_year: input.finished_year,
-    p_finished_date: input.finished_date,
-    p_rating: input.rating,
-    p_notes: input.notes.trim() || null,
-  });
-
-  if (error) return report("saveLibraryBook", error);
-  if (!data || typeof data !== "object" || !("book" in data)) {
-    return {
-      data: null,
-      error: {
-        message: "The saved book response was incomplete.",
-        code: "invalid_response",
-      } as PostgrestError,
-    };
-  }
-
-  const result = data as {
-    book: Record<string, unknown>;
-    points_changed?: boolean;
-  };
-  return {
-    data: {
-      book: normalizeLibraryBook(result.book),
-      pointsChanged: Boolean(result.points_changed),
-    },
-    error: null,
-  };
-}
+export async function saveLibraryBook(supabase: SupabaseClient, input: SaveLibraryBookInput): Promise<{ data: SaveLibraryBookResult | null; error: PostgrestError | null }> { if (!validInput(input)) return { data: null, error: { message: "Check the book title, finished date, rating, and reward points.", code: "validation_error" } as PostgrestError }; const { user, error: userError } = await requireAuthUser(supabase); if (userError || !user) return { data: null, error: authError(userError) }; const isRead = input.status === "read"; const finishedYear = isRead ? (input.finished_year ?? new Date().getFullYear()) : null; const finishedDate = isRead ? input.finished_date : null; let existing: { points_awarded?: boolean } | null = null; if (input.id) { const prev = await supabase.from("library_books").select("points_awarded").eq("id", input.id).eq("user_id", user.id).single(); if (prev.error) return report("saveLibraryBook", prev.error); existing = prev.data; } const payload = { user_id: user.id, title: input.title.trim(), author: input.author.trim() || null, status: input.status, cover_url: input.cover_url, reward_points: input.reward_points, finished_year: finishedYear, finished_date: finishedDate, rating: input.rating, notes: input.notes.trim() || null, updated_at: new Date().toISOString() }; const res = input.id ? await supabase.from("library_books").update(payload).eq("id", input.id).eq("user_id", user.id).select(LIBRARY_BOOK_SELECT).single() : await supabase.from("library_books").insert(payload).select(LIBRARY_BOOK_SELECT).single(); if (res.error) return report("saveLibraryBook", res.error); let book = normalizeLibraryBook(res.data as Record<string, unknown>); let pointsChanged = false; const alreadyAwarded = Boolean(existing?.points_awarded ?? book.points_awarded); if (isRead && !alreadyAwarded && book.reward_points > 0) { await supabase.from("tidy_point_logs").insert({ user_id: user.id, points: book.reward_points, delta: book.reward_points, kind: "library_book", library_book_id: book.id, reason: "Finished Book: " + book.title }); const upd = await supabase.from("library_books").update({ points_awarded: true }).eq("id", book.id).eq("user_id", user.id).select(LIBRARY_BOOK_SELECT).single(); if (!upd.error && upd.data) book = normalizeLibraryBook(upd.data as Record<string, unknown>); pointsChanged = true; } else if (!isRead && alreadyAwarded) { await supabase.from("tidy_point_logs").delete().eq("user_id", user.id).eq("library_book_id", book.id); const upd = await supabase.from("library_books").update({ points_awarded: false }).eq("id", book.id).eq("user_id", user.id).select(LIBRARY_BOOK_SELECT).single(); if (!upd.error && upd.data) book = normalizeLibraryBook(upd.data as Record<string, unknown>); pointsChanged = true; } return { data: { book, pointsChanged }, error: null }; }
 
 export async function deleteLibraryBook(
   supabase: SupabaseClient,
