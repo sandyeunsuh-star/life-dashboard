@@ -178,10 +178,30 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
   }, [refreshWeeklySchedule, refreshGoalProgress, refreshHistory]);
 
   useEffect(() => {
-    const live = todayLocalDateIso();
-    setLiveTodayDateIso(live);
-    setLogDateYmd((prev) => (prev > live ? live : prev));
-  }, []);
+    const syncLocalDay = () => {
+      const live = todayLocalDateIso();
+      setLiveTodayDateIso((prevToday) => {
+        if (prevToday !== live) {
+          setLogDateYmd(live);
+          void refreshGoalProgress();
+          void refreshHistory();
+          void refreshWeeklySchedule();
+        }
+        return live;
+      });
+      setLogDateYmd((prev) => (prev > live ? live : prev));
+    };
+    syncLocalDay();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncLocalDay();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", syncLocalDay);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", syncLocalDay);
+    };
+  }, [refreshGoalProgress, refreshHistory, refreshWeeklySchedule]);
 
   const activeGoal = useMemo(() => resolveActiveGoalReward(rewards), [rewards]);
 
@@ -436,12 +456,13 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
         return;
       }
 
+      const liveToday = todayLocalDateIso();
       const { data, balance, error } = await claimTidyAnytimeTask(
         supabase,
         task,
         {
-          dateYmd: todayLocalDateIso(),
-          created_at: new Date().toISOString(),
+          dateYmd: liveToday,
+          created_at: createdAtLocalNoonIso(liveToday),
         },
       );
       if (error || !data) {
