@@ -1,12 +1,12 @@
-import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logSupabaseError } from "../errors";
 import { requireAuthUser } from "../require-auth-user";
-import { insertTidyPointLog, pointLogRowAmount } from "../tidy-point-log";
+import { insertTidyPointLog } from "../tidy-point-log";
 import type { HomeLabItem, UpsertHomeLabItemInput } from "../types/home-lab";
 
 const HOME_LAB_SELECT =
-  "id, user_id, title, category, friction_level, status, reward_points, pain_points, hypothesis, supplies, solution_notes, image_url, points_awarded, solved_at, created_at, updated_at";
+  "id, user_id, title, category, friction_level, status, reward_points, pain_points, hypothesis, supplies, solution_notes, image_url, after_image_url, points_awarded, solved_at, created_at, updated_at";
 
 export async function fetchHomeLabItems(supabase: SupabaseClient) {
   const { user, error: authError } = await requireAuthUser(supabase);
@@ -75,6 +75,7 @@ export async function upsertHomeLabItem(
     supplies: input.supplies?.trim() || null,
     solution_notes: input.solution_notes?.trim() || null,
     image_url: input.image_url?.trim() || null,
+    after_image_url: input.after_image_url?.trim() || null,
     points_awarded: input.status === "solved" ? Boolean(existing?.points_awarded && !leavingSolved) : false,
     solved_at: input.status === "solved" ? (existing?.solved_at ?? now) : null,
     updated_at: now,

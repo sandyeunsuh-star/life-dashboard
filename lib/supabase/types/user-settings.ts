@@ -4,5 +4,7 @@ export type UserSettingsRow = {
   user_id: string;
   quick_copy: QuickCopySettings;
   recurring_template: RecurringTemplate;
+  home_banner_url: string | null;
+  home_banner_color: string;
   updated_at: string;
 };

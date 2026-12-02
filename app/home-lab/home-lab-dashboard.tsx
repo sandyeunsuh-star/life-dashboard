@@ -24,6 +24,14 @@ function frictionClass(level: HomeLabFriction) {
   return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
+function cardPhoto(item: HomeLabItem) {
+  const showingAfter = item.status === "solved" && Boolean(item.after_image_url);
+  const imageUrl = showingAfter
+    ? item.after_image_url
+    : item.image_url;
+  return imageUrl ? { imageUrl, showingAfter } : null;
+}
+
 export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[] }) {
   const supabase = createBrowserClientInstance();
   const [items, setItems] = useState(initialItems);
@@ -64,6 +72,7 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
       supplies: item.supplies,
       solution_notes: item.solution_notes,
       image_url: item.image_url,
+      after_image_url: item.after_image_url,
     });
     if (error || !data) {
       showToast(formatSupabaseError(error) || "Could not move item");
@@ -125,37 +134,54 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
                   <span className="text-[10px] font-medium tabular-nums text-zinc-500">{columnItems.length}</span>
                 </div>
                 <div className="flex flex-col gap-2.5">
-                  {columnItems.map((item) => (
-                    <article
-                      key={item.id}
-                      draggable
-                      onDragStart={(e) => { setDragId(item.id); e.dataTransfer.setData("text/home-lab-id", item.id); e.dataTransfer.effectAllowed = "move"; }}
-                      onClick={() => setModalItem(item)}
-                      className="cursor-pointer rounded-xl border border-zinc-200 bg-white p-3 shadow-sm transition hover:border-zinc-300"
-                    >
-                      {item.image_url ? <img src={item.image_url} loading="lazy" alt="" className="mb-2.5 h-28 w-full rounded-lg border border-zinc-100 bg-zinc-50 object-cover" /> : null}
-                      <div className="flex items-start justify-between gap-2"><h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-zinc-900">{item.title}</h3><span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-700">+{item.reward_points} pts</span></div>
-                      <div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-600">{item.category}</span><span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${frictionClass(item.friction_level)}`}>{item.friction_level}</span></div>
-                      {(item.status === "solved"
-                        ? item.solution_notes
-                        : item.status === "open"
-                          ? (item.pain_points?.trim() || item.hypothesis)
-                          : item.hypothesis) ? (
-                        <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-zinc-600">
-                          {item.status === "solved"
-                            ? item.solution_notes
-                            : item.status === "open"
-                              ? (item.pain_points?.trim() || item.hypothesis)
-                              : item.hypothesis}
-                        </p>
-                      ) : null}
-                      <div className="mt-3 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
-                        {item.status === "open" ? <button type="button" onClick={() => void moveItem(item, "testing")} className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50">Start Testing →</button> : null}
-                        {item.status === "testing" ? <><button type="button" onClick={() => void moveItem(item, "open")} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600">← Back</button><button type="button" onClick={() => void moveItem(item, "solved")} className="rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-white">Mark Solved ✓ (+{item.reward_points})</button></> : null}
-                        {item.status === "solved" ? <button type="button" onClick={() => void moveItem(item, "open")} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700">Reopen</button> : null}
-                      </div>
-                    </article>
-                  ))}
+                  {columnItems.map((item) => {
+                    const photo = cardPhoto(item);
+                    return (
+                      <article
+                        key={item.id}
+                        draggable
+                        onDragStart={(e) => { setDragId(item.id); e.dataTransfer.setData("text/home-lab-id", item.id); e.dataTransfer.effectAllowed = "move"; }}
+                        onClick={() => setModalItem(item)}
+                        className="cursor-pointer rounded-xl border border-zinc-200 bg-white p-3 shadow-sm transition hover:border-zinc-300"
+                      >
+                        {photo ? (
+                          <div className="relative mb-2.5">
+                            <img
+                              src={photo.imageUrl}
+                              loading="lazy"
+                              alt=""
+                              className="h-28 w-full rounded-lg border border-zinc-100 bg-zinc-50 object-cover"
+                            />
+                            {photo.showingAfter ? (
+                              <span className="absolute right-2 top-2 rounded-full border border-white/80 bg-white/90 px-2 py-0.5 font-mono text-[9px] font-medium tracking-[0.12em] text-zinc-600">
+                                AFTER
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <div className="flex items-start justify-between gap-2"><h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-zinc-900">{item.title}</h3><span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-700">+{item.reward_points} pts</span></div>
+                        <div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-600">{item.category}</span><span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${frictionClass(item.friction_level)}`}>{item.friction_level}</span></div>
+                        {(item.status === "solved"
+                          ? item.solution_notes
+                          : item.status === "open"
+                            ? (item.pain_points?.trim() || item.hypothesis)
+                            : item.hypothesis) ? (
+                          <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-zinc-600">
+                            {item.status === "solved"
+                              ? item.solution_notes
+                              : item.status === "open"
+                                ? (item.pain_points?.trim() || item.hypothesis)
+                                : item.hypothesis}
+                          </p>
+                        ) : null}
+                        <div className="mt-3 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          {item.status === "open" ? <button type="button" onClick={() => void moveItem(item, "testing")} className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 hover:bg-zinc-50">Start Testing →</button> : null}
+                          {item.status === "testing" ? <><button type="button" onClick={() => void moveItem(item, "open")} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600">← Back</button><button type="button" onClick={() => void moveItem(item, "solved")} className="rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-white">Mark Solved ✓ (+{item.reward_points})</button></> : null}
+                          {item.status === "solved" ? <button type="button" onClick={() => void moveItem(item, "open")} className="rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700">Reopen</button> : null}
+                        </div>
+                      </article>
+                    );
+                  })}
                   {columnItems.length === 0 ? <div className="rounded-xl border border-dashed border-zinc-200 px-3 py-8 text-center text-xs text-zinc-400">Drop an item here</div> : null}
                 </div>
               </section>
@@ -164,19 +190,22 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
         </div>
       </main>
 
-      <HomeLabModal
-        open={modalItem !== null}
-        item={modalItem === "new" ? null : modalItem}
-        onClose={() => setModalItem(null)}
-        onSaved={(saved, awarded) => {
-          setItems((current) => {
-            const exists = current.some((entry) => entry.id === saved.id);
-            return exists ? current.map((entry) => entry.id === saved.id ? saved : entry) : [saved, ...current];
-          });
-          if (awarded > 0) showToast(`Solved! +${awarded} Tidy Guild pts`);
-        }}
-        onDeleted={(item) => void removeItem(item)}
-      />
+      {modalItem !== null ? (
+        <HomeLabModal
+          key={modalItem === "new" ? "new" : modalItem.id}
+          open
+          item={modalItem === "new" ? null : modalItem}
+          onClose={() => setModalItem(null)}
+          onSaved={(saved, awarded) => {
+            setItems((current) => {
+              const exists = current.some((entry) => entry.id === saved.id);
+              return exists ? current.map((entry) => entry.id === saved.id ? saved : entry) : [saved, ...current];
+            });
+            if (awarded > 0) showToast(`Solved! +${awarded} Tidy Guild pts`);
+          }}
+          onDeleted={(item) => void removeItem(item)}
+        />
+      ) : null}
       {toast ? <div role="status" className="fixed bottom-6 left-1/2 z-[90] max-w-sm -translate-x-1/2 rounded-xl border border-zinc-200 bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg">{toast}</div> : null}
     </>
   );

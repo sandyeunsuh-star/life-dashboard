@@ -19,6 +19,7 @@ export type InsertTidyPointLogInput = {
   ledger_win_id?: string | null;
   annual_goal_id?: string | null;
   library_book_id?: string | null;
+  apothecary_ritual_date?: string | null;
   persist_reason?: boolean;
   note?: string | null;
   reason?: string | null;
@@ -53,6 +54,9 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
   }
   if (input.library_book_id) {
     row.library_book_id = input.library_book_id;
+  }
+  if (input.apothecary_ritual_date) {
+    row.apothecary_ritual_date = input.apothecary_ritual_date;
   }
   if (input.persist_reason) {
     row.reason = input.reason?.trim() || null;

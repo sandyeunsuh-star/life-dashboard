@@ -21,6 +21,7 @@ export type HomeLabItem = {
   supplies: string | null;
   solution_notes: string | null;
   image_url: string | null;
+  after_image_url: string | null;
   points_awarded: boolean;
   solved_at: string | null;
   created_at: string;
@@ -39,4 +40,5 @@ export type UpsertHomeLabItemInput = {
   supplies?: string | null;
   solution_notes?: string | null;
   image_url?: string | null;
+  after_image_url?: string | null;
 };

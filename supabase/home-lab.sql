@@ -13,11 +13,15 @@ create table if not exists public.home_lab_items (
   supplies text,
   solution_notes text,
   image_url text,
+  after_image_url text,
   points_awarded boolean not null default false,
   solved_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.home_lab_items
+  add column if not exists after_image_url text;
 
 create index if not exists home_lab_items_user_status_idx
   on public.home_lab_items (user_id, status, updated_at desc);

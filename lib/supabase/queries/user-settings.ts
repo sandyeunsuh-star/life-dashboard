@@ -34,8 +34,15 @@ function normalizeRow(row: UserSettingsRow): UserSettingsRow {
     ...row,
     quick_copy: normalizeQuickCopy(row.quick_copy),
     recurring_template: normalizeRecurringTemplate(row.recurring_template),
+    home_banner_url: row.home_banner_url?.trim() || null,
+    home_banner_color: /^#[0-9a-f]{6}$/i.test(row.home_banner_color)
+      ? row.home_banner_color
+      : "#EFECE6",
   };
 }
+
+const SETTINGS_SELECT =
+  "user_id, quick_copy, recurring_template, home_banner_url, home_banner_color, updated_at";
 
 export async function getUserSettings(supabase: SupabaseClient) {
   const { user, error: authError } = await requireAuthUser(supabase);
@@ -45,7 +52,7 @@ export async function getUserSettings(supabase: SupabaseClient) {
 
   const { data, error } = await supabase
     .from("user_settings")
-    .select("user_id, quick_copy, recurring_template, updated_at")
+    .select(SETTINGS_SELECT)
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -76,8 +83,9 @@ export async function getOrCreateUserSettings(supabase: SupabaseClient) {
     .insert({
       user_id: user.id,
       quick_copy: DEFAULT_QUICK_COPY,
+      home_banner_color: "#EFECE6",
     })
-    .select("user_id, quick_copy, recurring_template, updated_at")
+    .select(SETTINGS_SELECT)
     .single();
 
   if (error) {
@@ -107,7 +115,7 @@ export async function updateUserQuickCopy(
       },
       { onConflict: "user_id" },
     )
-    .select("user_id, quick_copy, recurring_template, updated_at")
+    .select(SETTINGS_SELECT)
     .single();
 
   if (error) {
@@ -137,11 +145,70 @@ export async function updateRecurringTemplate(
       },
       { onConflict: "user_id" },
     )
-    .select("user_id, quick_copy, recurring_template, updated_at")
+    .select(SETTINGS_SELECT)
     .single();
 
   if (error) {
     logSupabaseError("updateRecurringTemplate", error);
+    return { data: null, error: error as PostgrestError };
+  }
+
+  return { data: normalizeRow(data as UserSettingsRow), error: null };
+}
+
+export async function updateHomeBanner(
+  supabase: SupabaseClient,
+  patch: {
+    home_banner_url?: string | null;
+    home_banner_color?: string;
+  },
+) {
+  if (
+    patch.home_banner_color !== undefined &&
+    !/^#[0-9a-f]{6}$/i.test(patch.home_banner_color)
+  ) {
+    return {
+      data: null,
+      error: {
+        message: "Banner color must be a six-digit hex value.",
+        code: "validation_error",
+      } as PostgrestError,
+    };
+  }
+  if (
+    patch.home_banner_url !== undefined &&
+    patch.home_banner_url !== null &&
+    !/^https?:\/\//i.test(patch.home_banner_url)
+  ) {
+    return {
+      data: null,
+      error: {
+        message: "Banner image URL must use HTTP or HTTPS.",
+        code: "validation_error",
+      } as PostgrestError,
+    };
+  }
+
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const existing = await getOrCreateUserSettings(supabase);
+  if (existing.error || !existing.data) {
+    return { data: null, error: existing.error };
+  }
+
+  const { data, error } = await supabase
+    .from("user_settings")
+    .update({
+      ...patch,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("user_id", user.id)
+    .select(SETTINGS_SELECT)
+    .single();
+
+  if (error) {
+    logSupabaseError("updateHomeBanner", error);
     return { data: null, error: error as PostgrestError };
   }
 
