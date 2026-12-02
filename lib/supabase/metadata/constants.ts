@@ -9,7 +9,12 @@ export const METADATA_YEARS = Array.from({ length: 27 }, (_, index) =>
   String(2000 + index),
 );
 
-export const DEFAULT_ITEM_TYPES = ["Paper", "Card", "Embellishment"] as const;
+export const DEFAULT_ITEM_TYPES = [
+  "Cards",
+  "Elements",
+  "Embellishment",
+  "Paper",
+] as const;
 
 export const METADATA_KEYS = {
   company: "company",

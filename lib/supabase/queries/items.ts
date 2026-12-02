@@ -305,19 +305,35 @@ export async function listUserItemMetadataRecords(supabase: SupabaseClient) {
     return { data: null, error: authError };
   }
 
-  const result = await supabase
-    .from("items")
-    .select("metadata")
-    .eq("user_id", user.id);
+  const pageSize = 1000;
+  const records: Record<string, string>[] = [];
 
-  if (result.error) {
-    logSupabaseError("listUserItemMetadataRecords", result.error);
-    return result;
+  for (let offset = 0; ; offset += pageSize) {
+    const result = await supabase
+      .from("items")
+      .select("metadata")
+      .eq("user_id", user.id)
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1)
+      .returns<{ metadata: Record<string, string> | null }[]>();
+
+    if (result.error) {
+      logSupabaseError("listUserItemMetadataRecords", result.error);
+      return { data: null, error: result.error };
+    }
+
+    records.push(
+      ...(result.data ?? [])
+        .map((row) => row.metadata)
+        .filter((metadata): metadata is Record<string, string> =>
+          Boolean(metadata),
+        ),
+    );
+
+    if ((result.data ?? []).length < pageSize) {
+      break;
+    }
   }
-
-  const records = (result.data ?? [])
-    .map((row) => row.metadata as Record<string, string>)
-    .filter(Boolean);
 
   return { data: records, error: null };
 }

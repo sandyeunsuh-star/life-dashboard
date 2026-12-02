@@ -97,10 +97,17 @@ export function CollectionDetail({
 
   const previewItems = useMemo(
     () =>
-      items.slice(0, 4).map((item) => ({
-        thumbnail_url: item.thumbnail_url,
-        metadata: item.metadata,
-      })),
+      [...items]
+        .sort(
+          (a, b) =>
+            a.created_at.localeCompare(b.created_at) ||
+            a.id.localeCompare(b.id),
+        )
+        .slice(0, 4)
+        .map((item) => ({
+          thumbnail_url: item.thumbnail_url,
+          metadata: item.metadata,
+        })),
     [items],
   );
 

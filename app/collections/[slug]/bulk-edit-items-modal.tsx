@@ -8,10 +8,10 @@ import { dedupeTrimmedStrings } from "@/lib/supabase/dedupe-strings";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import {
   ADD_NEW_OPTION,
-  DEFAULT_ITEM_TYPES,
   METADATA_SEASONS,
   METADATA_YEARS,
 } from "@/lib/supabase/metadata/constants";
+import { getItemTypeOptions } from "@/lib/supabase/metadata/item-types";
 import { buildPublished } from "@/lib/supabase/metadata/schema";
 import {
   getMetadataSuggestionsFromItems,
@@ -20,6 +20,7 @@ import {
   type ItemMetadataSuggestions,
 } from "@/lib/supabase/metadata/suggestions";
 import { listUserCollectionMetadataRecords } from "@/lib/supabase/queries/collections";
+import { useGlobalItemTypes } from "@/lib/supabase/metadata/use-global-item-types";
 import {
   bulkUpdateCollectionItems,
   listUserItemMetadataRecords,
@@ -121,6 +122,7 @@ export function BulkEditItemsModal({
 
   const [extraSuggestions, setExtraSuggestions] =
     useState<ItemMetadataSuggestions | null>(null);
+  const { globalTypes, addCustomType } = useGlobalItemTypes();
 
   const suggestions = useMemo(() => {
     const base = getMetadataSuggestionsFromItems(suggestionItems);
@@ -130,9 +132,8 @@ export function BulkEditItemsModal({
   }, [suggestionItems, extraSuggestions]);
 
   const typeOptions = useMemo(
-    () =>
-      Array.from(new Set([...DEFAULT_ITEM_TYPES, ...suggestions.types])).sort(),
-    [suggestions.types],
+    () => getItemTypeOptions(suggestions.types, globalTypes),
+    [globalTypes, suggestions.types],
   );
 
   useEffect(() => {
@@ -193,6 +194,20 @@ export function BulkEditItemsModal({
       const published = applyPublished
         ? buildPublished(publishedSeason, publishedYear)
         : undefined;
+      let typeToApply = typeValue || newType;
+      if (applyType && addingType && newType.trim()) {
+        try {
+          typeToApply = await addCustomType(newType);
+        } catch (cause) {
+          setLoading(false);
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not save this custom type.",
+          );
+          return;
+        }
+      }
 
       const supabase = createBrowserClientInstance();
       const { data, error: bulkError } = await bulkUpdateCollectionItems(
@@ -200,7 +215,7 @@ export function BulkEditItemsModal({
         {
           itemIds: selectedIds,
           applyType,
-          type: typeValue || newType,
+          type: typeToApply,
           applyTagsAdd,
           tagsToAdd: dedupeTrimmedStrings(tagsToAdd),
           applyTagsReplace,
@@ -231,6 +246,8 @@ export function BulkEditItemsModal({
       applyTagsAdd,
       applyTagsReplace,
       applyType,
+      addCustomType,
+      addingType,
       companyValue,
       designerValue,
       newCompany,

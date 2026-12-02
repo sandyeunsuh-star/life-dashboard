@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 
 import {
   ADD_NEW_OPTION,
-  DEFAULT_ITEM_TYPES,
   METADATA_SEASONS,
   METADATA_YEARS,
 } from "@/lib/supabase/metadata/constants";
+import { getItemTypeOptions } from "@/lib/supabase/metadata/item-types";
+import { useGlobalItemTypes } from "@/lib/supabase/metadata/use-global-item-types";
 import { parseCollectionMetadata } from "@/lib/supabase/metadata/collection-schema";
 import {
   buildPublished,
@@ -67,6 +68,8 @@ export function ItemMetadataFields({
   const [newCompany, setNewCompany] = useState("");
   const [addingType, setAddingType] = useState(false);
   const [newType, setNewType] = useState("");
+  const [typeError, setTypeError] = useState<string | null>(null);
+  const { globalTypes, addCustomType } = useGlobalItemTypes();
 
   const overridePublished = parsePublished(value.published);
 
@@ -80,15 +83,16 @@ export function ItemMetadataFields({
   }, [suggestions.companies, value.company]);
 
   const typeOptions = useMemo(() => {
-    const base = Array.from(
-      new Set([...DEFAULT_ITEM_TYPES, ...suggestions.types]),
-    ).sort();
+    const base = getItemTypeOptions(suggestions.types, globalTypes);
     const current = value.type?.trim();
-    if (current && !base.includes(current)) {
+    if (
+      current &&
+      !base.some((type) => type.toLocaleLowerCase() === current.toLocaleLowerCase())
+    ) {
       return [current, ...base];
     }
     return base;
-  }, [suggestions.types, value.type]);
+  }, [globalTypes, suggestions.types, value.type]);
 
   const yearOptions = useMemo(() => {
     if (overridePublished.year && !METADATA_YEARS.includes(overridePublished.year)) {
@@ -162,15 +166,38 @@ export function ItemMetadataFields({
             onChange={(e) => setNewType(e.target.value)}
             onBlur={() => {
               const trimmed = newType.trim();
-              if (trimmed) {
-                patch({ type: trimmed });
-                setAddingType(false);
-                setNewType("");
+              if (!trimmed) {
+                return;
               }
+              const canonicalType =
+                getItemTypeOptions(
+                  suggestions.types,
+                  globalTypes,
+                  [trimmed],
+                ).find(
+                  (type) =>
+                    type.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
+                ) ?? trimmed;
+              patch({ type: canonicalType });
+              setAddingType(false);
+              setNewType("");
+              setTypeError(null);
+              void addCustomType(trimmed)
+                .then(() => setTypeError(null))
+                .catch((cause: unknown) => {
+                  setTypeError(
+                    cause instanceof Error
+                      ? cause.message
+                      : "Could not save this custom type.",
+                  );
+                });
             }}
             placeholder="New type"
             className={formInputMdClass}
           />
+        ) : null}
+        {typeError ? (
+          <p className="text-sm text-red-700">{typeError}</p>
         ) : null}
       </div>
 
