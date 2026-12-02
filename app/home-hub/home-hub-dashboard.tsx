@@ -12,7 +12,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import {useCallback, useMemo, useState, useRef } from "react";
 
 import { HomeBannerEditor } from "@/app/home-hub/home-banner-editor";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
@@ -201,6 +201,7 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
   const [bannerUrl, setBannerUrl] = useState(initial.settings.home_banner_url);
   const [bannerColor, setBannerColor] = useState(initial.settings.home_banner_color);
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
+  const bannerHoldTimer = useRef<number | null>(null);
   const greeting = "Welcome home";
   const dateLabel = localDateLabel(initial.todayDate);
   const [spinningRecord, setSpinningRecord] = useState(initial.spinningRecord);
@@ -330,7 +331,12 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
       <div className="mx-auto max-w-6xl">
         <section
           aria-label="Home welcome"
-          className="relative mb-4 min-h-56 overflow-hidden rounded-2xl border border-stone-200/90"
+          onDoubleClick={() => setBannerEditorOpen((open) => !open)}
+          onTouchStart={() => { bannerHoldTimer.current = window.setTimeout(() => setBannerEditorOpen((open) => !open), 550); }}
+          onTouchEnd={() => { if (bannerHoldTimer.current) window.clearTimeout(bannerHoldTimer.current); }}
+          onTouchMove={() => { if (bannerHoldTimer.current) window.clearTimeout(bannerHoldTimer.current); }}
+          title="Double-click (or press and hold on mobile) to personalize banner"
+          className="relative mb-4 min-h-56 cursor-pointer select-none overflow-hidden rounded-2xl border border-stone-200/90"
           style={bannerStyle}
         >
           {bannerUrl ? (
@@ -351,18 +357,6 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
               <p className={`font-mono text-[9px] tracking-[0.2em] uppercase ${bannerSubtextClass}`}>
                 Your little corner of the world
               </p>
-              <button
-                type="button"
-                onClick={() => setBannerEditorOpen((open) => !open)}
-                aria-expanded={bannerEditorOpen}
-                className={`rounded-full border px-3 py-1.5 text-[10px] font-medium transition ${
-                  bannerUrl || hexLuminance(bannerColor) < 0.42
-                    ? "border-white/40 bg-black/10 text-white hover:bg-black/20"
-                    : "border-stone-300 bg-white/70 text-stone-700 hover:bg-white"
-                }`}
-              >
-                {bannerEditorOpen ? "Done" : "Personalize banner"}
-              </button>
             </div>
             <div>
               <p className={`text-xs tracking-wide ${bannerSubtextClass}`}>{dateLabel}</p>
