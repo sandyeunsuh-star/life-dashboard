@@ -68,9 +68,16 @@ create table if not exists public.apothecary_blends (
   title text not null check (length(btrim(title)) > 0),
   recipe jsonb not null check (jsonb_typeof(recipe) = 'array'),
   is_active_diffuser boolean not null default false,
+  is_saved_formula boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.apothecary_blends
+  add column if not exists is_saved_formula boolean not null default true;
+update public.apothecary_blends
+set is_saved_formula = false
+where jsonb_array_length(recipe) = 1
+  and title = (recipe->0->>'oil_name');
 
 create unique index if not exists apothecary_one_active_blend_per_user
   on public.apothecary_blends (user_id)
@@ -85,11 +92,13 @@ create policy "Users manage own apothecary blends"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+drop function if exists public.save_apothecary_blend(uuid, text, jsonb, boolean);
 create or replace function public.save_apothecary_blend(
   p_id uuid,
   p_title text,
   p_recipe jsonb,
-  p_set_active boolean
+  p_set_active boolean,
+  p_is_saved_formula boolean
 )
 returns uuid
 language plpgsql
@@ -117,6 +126,8 @@ begin
       and oil.user_id = v_user_id
       and oil.status = 'owned'
     where oil.id is null
+      or nullif(btrim(item->>'oil_name'), '') is null
+      or coalesce(lower(item->>'note_tier'), '') not in ('top', 'middle', 'base')
       or coalesce((item->>'drops')::integer, 0) not between 1 and 6
   ) then
     raise exception 'Blends can only use owned oils with one to six drops.';
@@ -140,9 +151,10 @@ begin
 
   if p_id is null then
     insert into public.apothecary_blends (
-      user_id, title, recipe, is_active_diffuser, updated_at
+      user_id, title, recipe, is_active_diffuser, is_saved_formula, updated_at
     ) values (
-      v_user_id, btrim(p_title), p_recipe, p_set_active, now()
+      v_user_id, btrim(p_title), p_recipe, p_set_active,
+      coalesce(p_is_saved_formula, true), now()
     )
     returning id into v_blend_id;
   else
@@ -150,6 +162,7 @@ begin
       set title = btrim(p_title),
           recipe = p_recipe,
           is_active_diffuser = p_set_active,
+          is_saved_formula = coalesce(p_is_saved_formula, true),
           updated_at = now()
       where id = p_id and user_id = v_user_id
       returning id into v_blend_id;

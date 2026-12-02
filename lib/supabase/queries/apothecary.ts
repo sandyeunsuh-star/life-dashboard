@@ -21,7 +21,7 @@ import type {
 const OIL_SELECT =
   "id, user_id, name, brand, status, ownership_status, note_tier, sets, set_name, moods, mood, scent_types, scent_type, bottle_size, catalog_number, set_count, image_url, is_running_low, aroma_notes, created_at, updated_at";
 const BLEND_SELECT =
-  "id, user_id, title, recipe, is_active_diffuser, created_at, updated_at";
+  "id, user_id, title, recipe, is_active_diffuser, is_saved_formula, created_at, updated_at";
 
 function normalizeTextList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -63,8 +63,10 @@ function normalizeRecipe(value: unknown): ApothecaryBlendOil[] {
     const item = entry as Record<string, unknown>;
     if (
       typeof item.oil_id !== "string" ||
+      !item.oil_id.trim() ||
       typeof item.oil_name !== "string" ||
-      !["Top", "Middle", "Base"].includes(String(item.note_tier)) ||
+      !item.oil_name.trim() ||
+      !["top", "middle", "base"].includes(String(item.note_tier).toLowerCase()) ||
       typeof item.drops !== "number" ||
       !Number.isInteger(item.drops) ||
       item.drops < 1 ||
@@ -73,9 +75,9 @@ function normalizeRecipe(value: unknown): ApothecaryBlendOil[] {
       return [];
     }
     return [{
-      oil_id: item.oil_id,
-      oil_name: item.oil_name,
-      note_tier: item.note_tier as ApothecaryBlendOil["note_tier"],
+      oil_id: item.oil_id.trim(),
+      oil_name: item.oil_name.trim(),
+      note_tier: String(item.note_tier).toLowerCase() as ApothecaryBlendOil["note_tier"],
       drops: item.drops,
     }];
   });
@@ -87,7 +89,8 @@ function normalizeBlend(row: Record<string, unknown>): ApothecaryBlendRow {
     user_id: row.user_id as string,
     title: row.title as string,
     recipe: normalizeRecipe(row.recipe),
-    is_active_diffuser: Boolean(row.is_active_diffuser),
+    is_active_diffuser: row.is_active_diffuser === true,
+    is_saved_formula: row.is_saved_formula !== false,
     created_at: row.created_at as string,
     updated_at: row.updated_at as string,
   };
@@ -455,6 +458,7 @@ export async function saveApothecaryBlend(
     title: string;
     recipe: ApothecaryBlendOil[];
     setActive: boolean;
+    isSavedFormula?: boolean;
   },
 ) {
   const title = input.title.trim();
@@ -464,8 +468,9 @@ export async function saveApothecaryBlend(
     input.recipe.length > 3 ||
     input.recipe.some(
       (item) =>
-        !item.oil_id ||
+        !item.oil_id.trim() ||
         !item.oil_name.trim() ||
+        !["top", "middle", "base"].includes(item.note_tier) ||
         !Number.isInteger(item.drops) ||
         item.drops < 1 ||
         item.drops > 6,
@@ -476,6 +481,12 @@ export async function saveApothecaryBlend(
       error: { message: "Add a blend name and 1–3 valid oils.", code: "validation_error" } as PostgrestError,
     };
   }
+  const recipe = input.recipe.map((item) => ({
+    ...item,
+    oil_id: item.oil_id.trim(),
+    oil_name: item.oil_name.trim(),
+    note_tier: item.note_tier.toLowerCase() as ApothecaryBlendOil["note_tier"],
+  }));
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) return { data: null, error: authError };
 
@@ -484,8 +495,9 @@ export async function saveApothecaryBlend(
     {
       p_id: input.id ?? null,
       p_title: title,
-      p_recipe: input.recipe,
+      p_recipe: recipe,
       p_set_active: input.setActive,
+      p_is_saved_formula: input.isSavedFormula ?? true,
     },
   );
   if (saveError) {

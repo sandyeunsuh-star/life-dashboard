@@ -192,10 +192,7 @@ export async function fetchHomeHubSnapshot(
   }
 
   const blendRows = blendsResult.data ?? [];
-  const activeBlend =
-    blendRows.find((blend) => Boolean(blend.is_active_diffuser)) ??
-    blendRows[0] ??
-    null;
+  const activeBlend = blendRows.find((blend) => Boolean(blend.is_active_diffuser)) ?? null;
   const patterns = knittingResult.data ?? [];
   const knittingPattern =
     patterns.find((pattern) =>

@@ -2,6 +2,7 @@
 
 import {
   Check,
+  ChevronDown,
   Droplets,
   FileSpreadsheet,
   FlaskConical,
@@ -79,16 +80,6 @@ function scentAccent(oil: ApothecaryOilRow) {
   return "border-sky-200 bg-sky-50/70";
 }
 
-function oilTone(oil: ApothecaryOilRow) {
-  const scent = oil.scent_types[0]?.toLowerCase();
-  if (scent === "citrus") return "from-amber-100 to-amber-50";
-  if (scent === "woody" || scent === "spicy") return "from-orange-100 to-amber-50";
-  if (scent === "herbal" || scent === "earthy") return "from-emerald-100 to-lime-50";
-  if (scent === "floral") return "from-rose-100 to-pink-50";
-  if (scent === "resinous") return "from-violet-100 to-stone-50";
-  return "from-sky-100 to-cyan-50";
-}
-
 function formatRecipe(recipe: ApothecaryBlendOil[]) {
   return recipe
     .map((item) => `${item.drops} ${item.drops === 1 ? "drop" : "drops"} ${item.oil_name}`)
@@ -110,7 +101,9 @@ function buildRecipe(oils: ApothecaryOilRow[]): ApothecaryBlendOil[] {
   return chosen.slice(0, 3).map((oil, index) => ({
     oil_id: oil.id,
     oil_name: oil.name,
-    note_tier: oil.note_tier ?? TIERS[index] ?? "Middle",
+    note_tier: (oil.note_tier?.toLowerCase() ??
+      TIERS[index]?.toLowerCase() ??
+      "middle") as ApothecaryBlendOil["note_tier"],
     drops: oil.note_tier === "Base" ? 1 : oil.note_tier === "Middle" ? 2 : 3,
   }));
 }
@@ -133,11 +126,27 @@ function blendInputToRecipe(
       ? [{
           oil_id: oil.id,
           oil_name: oil.name,
-          note_tier: tier,
+          note_tier: tier.toLowerCase() as ApothecaryBlendOil["note_tier"],
           drops: drops[tier],
         }]
       : [];
   });
+}
+
+function buildCustomRecipe(oils: ApothecaryOilRow[]): ApothecaryBlendOil[] {
+  return oils
+    .filter((oil) => oil.id.trim() && oil.name.trim())
+    .slice(0, 3)
+    .map((oil, index) => {
+      const noteTier = oil.note_tier?.toLowerCase();
+      return {
+        oil_id: oil.id.trim(),
+        oil_name: oil.name.trim(),
+        note_tier:
+          noteTier === "middle" || noteTier === "base" ? noteTier : "top",
+        drops: 3 - index,
+      };
+    });
 }
 
 function Pill({
@@ -168,6 +177,9 @@ function OilCard({
   onDelete,
   onMarkOwned,
   onToggleLow,
+  onDiffuse,
+  detailsCollapsed,
+  onToggleDetails,
   busy,
 }: {
   oil: ApothecaryOilRow;
@@ -177,6 +189,9 @@ function OilCard({
   onDelete: () => void;
   onMarkOwned: () => void;
   onToggleLow: () => void;
+  onDiffuse: () => void;
+  detailsCollapsed: boolean;
+  onToggleDetails: () => void;
   busy: boolean;
 }) {
   const selectControl = (
@@ -192,12 +207,12 @@ function OilCard({
   return (
     <article className={`overflow-hidden rounded-2xl border bg-white shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm ${scentAccent(oil)}`}>
       {oil.image_url ? (
-        <div className={`relative h-28 overflow-hidden bg-gradient-to-br ${oilTone(oil)}`}>
+        <div className="relative flex h-32 w-full items-center justify-center bg-stone-50/60 p-2">
           <img
             src={oil.image_url}
             alt={oil.name}
             loading="lazy"
-            className="h-full w-full object-cover"
+            className="h-full w-full object-contain"
           />
           <label className="absolute left-3 top-3 flex size-7 cursor-pointer items-center justify-center rounded-md bg-white/90 shadow-sm">
             {selectControl}
@@ -230,58 +245,85 @@ function OilCard({
               <h3 className="truncate font-serif text-lg leading-tight text-zinc-900">
                 {oil.name}
               </h3>
-              {oil.brand ? (
-                <p className="mt-0.5 truncate text-xs text-stone-500">{oil.brand}</p>
-              ) : null}
             </div>
-            {oil.note_tier ? (
-              <span className="shrink-0 rounded-md border border-stone-200 px-2 py-1 font-mono text-[9px] tracking-wide text-stone-500 uppercase">
-                {oil.note_tier}
-              </span>
-            ) : null}
+            <span className="shrink-0 rounded-md border border-stone-200 px-2 py-1 font-mono text-[9px] tracking-wide text-stone-500 uppercase">
+              {oil.note_tier ?? "No tier"}
+            </span>
           </div>
-        </div>
-        {oil.sets.length || oil.moods.length || oil.scent_types.length ? (
-          <div className="space-y-2">
-            {oil.sets.length ? (
-              <div className="flex flex-wrap gap-1">
-                {oil.sets.map((set) => <Pill key={set}>{set}</Pill>)}
-              </div>
-            ) : null}
-            {oil.moods.length ? (
-              <div className="flex flex-wrap gap-1">
-                {oil.moods.map((mood) => <Pill key={mood} tone="rose">{mood}</Pill>)}
-              </div>
-            ) : null}
-            {oil.scent_types.length ? (
-              <div className="flex flex-wrap gap-1">
-                {oil.scent_types.map((scent) => <Pill key={scent} tone="amber">{scent}</Pill>)}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-[11px] text-stone-400">Add scent notes and moods</p>
-        )}
-        {oil.aroma_notes ? (
-          <p className="line-clamp-2 border-t border-stone-100 pt-2 text-xs leading-relaxed text-stone-500">
-            {oil.aroma_notes}
-          </p>
-        ) : null}
-        <div className="flex items-center gap-1 border-t border-stone-100 pt-2">
-          {oil.status === "owned" ? (
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <p className="truncate text-xs text-stone-500">
+              {oil.brand || "Brand not listed"}
+            </p>
             <button
               type="button"
-              onClick={onToggleLow}
-              disabled={busy}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
-                oil.is_running_low
-                  ? "bg-amber-100 text-amber-900"
-                  : "text-stone-500 hover:bg-stone-50"
-              }`}
+              onClick={onToggleDetails}
+              aria-expanded={!detailsCollapsed}
+              aria-controls={`oil-details-${oil.id}`}
+              aria-label={`${detailsCollapsed ? "Expand" : "Collapse"} details for ${oil.name}`}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium text-stone-500 transition hover:bg-stone-100 hover:text-zinc-800"
             >
-              <Droplets className="size-3.5" aria-hidden />
-              {oil.is_running_low ? "Running low" : "Mark low"}
+              <ChevronDown
+                className={`size-3.5 transition-transform ${detailsCollapsed ? "" : "rotate-180"}`}
+                aria-hidden
+              />
+              {detailsCollapsed ? "Show details" : "Hide details"}
             </button>
+          </div>
+        </div>
+        <div id={`oil-details-${oil.id}`} hidden={detailsCollapsed} className="space-y-2">
+          {oil.sets.length || oil.moods.length || oil.scent_types.length || oil.bottle_size ? (
+            <div className="space-y-2">
+              {oil.sets.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {oil.sets.map((set) => <Pill key={set}>{set}</Pill>)}
+                </div>
+              ) : null}
+              {oil.moods.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {oil.moods.map((mood) => <Pill key={mood} tone="rose">{mood}</Pill>)}
+                </div>
+              ) : null}
+              {oil.scent_types.length ? (
+                <div className="flex flex-wrap gap-1">
+                  {oil.scent_types.map((scent) => <Pill key={scent} tone="amber">{scent}</Pill>)}
+                </div>
+              ) : null}
+              {oil.bottle_size ? <Pill>{oil.bottle_size}</Pill> : null}
+            </div>
+          ) : (
+            <p className="text-[11px] text-stone-400">Add scent notes and moods</p>
+          )}
+          {oil.aroma_notes ? (
+            <p className="line-clamp-2 border-t border-stone-100 pt-2 text-xs leading-relaxed text-stone-500">
+              {oil.aroma_notes}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1 border-t border-stone-100 pt-2">
+          {oil.status === "owned" ? (
+            <>
+              <button
+                type="button"
+                onClick={onToggleLow}
+                disabled={busy}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  oil.is_running_low
+                    ? "bg-amber-100 text-amber-900"
+                    : "text-stone-500 hover:bg-stone-50"
+                }`}
+              >
+                <Droplets className="size-3.5" aria-hidden />
+                {oil.is_running_low ? "Running low" : "Mark low"}
+              </button>
+              <button
+                type="button"
+                onClick={onDiffuse}
+                disabled={busy}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-stone-500 transition hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
+              >
+                Diffuse
+              </button>
+            </>
           ) : (
             <button
               type="button"
@@ -332,6 +374,8 @@ export function ApothecaryDashboard({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [segment, setSegment] = useState<Segment>("all");
   const [runningLowOnly, setRunningLowOnly] = useState(false);
+  const [allOilDetailsExpanded, setAllOilDetailsExpanded] = useState(true);
+  const [oilDetailOverrides, setOilDetailOverrides] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const [brandFilter, setBrandFilter] = useState("");
   const [setFilter, setSetFilter] = useState("");
@@ -339,6 +383,9 @@ export function ApothecaryDashboard({
   const [scentFilter, setScentFilter] = useState("");
   const [selectedMood, setSelectedMood] = useState<Mood | null>(null);
   const [moodRecipe, setMoodRecipe] = useState<ApothecaryBlendOil[]>([]);
+  const [scentPickerOpen, setScentPickerOpen] = useState(false);
+  const [scentPickerQuery, setScentPickerQuery] = useState("");
+  const [scentPickerSelection, setScentPickerSelection] = useState<Set<string>>(new Set());
   const [blendTitle, setBlendTitle] = useState("");
   const [builderTiers, setBuilderTiers] = useState<Record<ApothecaryNoteTier, string>>({
     Top: "",
@@ -366,6 +413,21 @@ export function ApothecaryDashboard({
   const moods = useMemo(() => unique(oils.flatMap((oil) => oil.moods)), [oils]);
   const scentTypes = useMemo(() => unique(oils.flatMap((oil) => oil.scent_types)), [oils]);
   const activeBlend = blends.find((blend) => blend.is_active_diffuser) ?? null;
+  const savedBlends = blends.filter((blend) => blend.is_saved_formula);
+  const selectedOils = [...selectedIds].flatMap((id) => {
+    const oil = oils.find((item) => item.id === id);
+    return oil ? [oil] : [];
+  });
+  const pickerSelectedOils = ownedOils.filter((oil) => scentPickerSelection.has(oil.id));
+  const pickerNeedle = scentPickerQuery.trim().toLocaleLowerCase();
+  const pickerOils = ownedOils.filter((oil) =>
+    [oil.name, oil.brand ?? "", ...oil.scent_types, ...oil.moods]
+      .some((value) => value.toLocaleLowerCase().includes(pickerNeedle)),
+  );
+  const canLoadSelected =
+    selectedOils.length > 0 &&
+    selectedOils.length <= 3 &&
+    selectedOils.every((oil) => oil.status === "owned");
   const allCount = oils.length;
   const ownedCount = oils.filter((oil) => oil.status === "owned").length;
   const wishlistCount = allCount - ownedCount;
@@ -482,6 +544,18 @@ export function ApothecaryDashboard({
     });
   }
 
+  function toggleAllOilDetails() {
+    setAllOilDetailsExpanded((expanded) => !expanded);
+    setOilDetailOverrides({});
+  }
+
+  function toggleOilDetails(id: string, isCollapsed: boolean) {
+    setOilDetailOverrides((current) => ({
+      ...current,
+      [id]: !isCollapsed,
+    }));
+  }
+
   async function saveBulkEdit(patch: ApothecaryBulkUpdatePatch) {
     setBulkBusy(true);
     setFeedback(null);
@@ -541,6 +615,7 @@ export function ApothecaryDashboard({
     recipe: ApothecaryBlendOil[],
     setActive: boolean,
     id?: string,
+    isSavedFormula = true,
   ) {
     setBusyAction("blend");
     setFeedback(null);
@@ -549,6 +624,7 @@ export function ApothecaryDashboard({
       title,
       recipe,
       setActive,
+      isSavedFormula,
     });
     setBusyAction(null);
     if (result.error || !result.data) {
@@ -556,15 +632,90 @@ export function ApothecaryDashboard({
       return false;
     }
     const savedBlend = result.data;
-    setBlends((current) => [
-      savedBlend,
-      ...current.filter((blend) =>
-        blend.id !== savedBlend.id && !(setActive && blend.is_active_diffuser),
-      ),
-    ]);
+    setBlends((current) => {
+      const updated = current
+        .filter((blend) => blend.id !== savedBlend.id)
+        .map((blend) =>
+          setActive && blend.is_active_diffuser
+            ? { ...blend, is_active_diffuser: false }
+            : blend,
+        );
+      return [savedBlend, ...updated];
+    });
     setBlendTitle("");
     showFeedback(setActive ? `${savedBlend.title} is now in the diffuser.` : "Blend saved to your shelf.");
     return true;
+  }
+
+  async function loadOilsInDiffuser(selected: ApothecaryOilRow[]) {
+    if (
+      selected.length < 1 ||
+      selected.length > 3 ||
+      selected.some((oil) =>
+        oil.status !== "owned" || !oil.id.trim() || !oil.name.trim(),
+      )
+    ) {
+      showFeedback("Choose one to three owned oils to load in the diffuser.", true);
+      return false;
+    }
+    const title = selected.length === 1 ? selected[0].name : "Custom Blend";
+    const reusableQuickBlend =
+      selected.length === 1
+        ? blends.find((blend) =>
+            !blend.is_saved_formula &&
+            blend.recipe.length === 1 &&
+            blend.recipe[0]?.oil_id === selected[0].id,
+          ) ?? (activeBlend && !activeBlend.is_saved_formula ? activeBlend : undefined)
+        : undefined;
+    const loaded = await persistBlend(
+      title,
+      buildCustomRecipe(selected),
+      true,
+      reusableQuickBlend?.id,
+      selected.length > 1,
+    );
+    if (loaded) window.scrollTo({ top: 0, behavior: "smooth" });
+    return loaded;
+  }
+
+  async function clearDiffuser() {
+    if (!activeBlend || busyAction === "blend") return;
+    setBusyAction("blend");
+    setFeedback(null);
+    const result = await saveApothecaryBlend(createBrowserClientInstance(), {
+      id: activeBlend.id,
+      title: activeBlend.title,
+      recipe: activeBlend.recipe,
+      setActive: false,
+      isSavedFormula: activeBlend.is_saved_formula,
+    });
+    setBusyAction(null);
+    if (result.error || !result.data) {
+      showFeedback(formatSupabaseError(result.error ?? "Could not clear the diffuser."), true);
+      return;
+    }
+    setBlends((current) =>
+      current.map((blend) => blend.id === result.data!.id ? result.data! : blend),
+    );
+    showFeedback("The diffuser is now empty.");
+  }
+
+  function toggleScentPickerSelection(id: string) {
+    setScentPickerSelection((current) => {
+      const next = new Set(current);
+      if (next.has(id)) {
+        next.delete(id);
+      } else if (next.size < 3) {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  async function loadSelectedShelfOils() {
+    if (!canLoadSelected || busyAction === "blend") return;
+    const loaded = await loadOilsInDiffuser(selectedOils);
+    if (loaded) setSelectedIds(new Set());
   }
 
   function chooseMood(mood: Mood) {
@@ -589,7 +740,13 @@ export function ApothecaryDashboard({
 
   async function putMoodRecipeInDiffuser() {
     if (!selectedMood || !moodRecipe.length) return;
-    await persistBlend(`${selectedMood} Blend`, moodRecipe, true);
+    await persistBlend(
+      `${selectedMood} Blend`,
+      moodRecipe,
+      true,
+      undefined,
+      moodRecipe.length > 1,
+    );
   }
 
   async function saveBuilderBlend(setActive: boolean) {
@@ -708,10 +865,18 @@ export function ApothecaryDashboard({
                     <p className="mt-1 text-xs leading-relaxed text-stone-600">
                       {formatRecipe(activeBlend.recipe)}
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => void clearDiffuser()}
+                      disabled={busyAction === "blend"}
+                      className="mt-2 text-[10px] font-medium text-stone-500 underline decoration-stone-300 underline-offset-2 hover:text-zinc-900 disabled:opacity-50"
+                    >
+                      Empty Diffuser
+                    </button>
                   </>
                 ) : (
                   <p className="text-sm leading-relaxed text-stone-500">
-                    No blend is in the diffuser yet. Choose a mood or make your own.
+                    The diffuser is empty. Choose a scent or make your own blend.
                   </p>
                 )}
               </div>
@@ -729,14 +894,111 @@ export function ApothecaryDashboard({
                   )}
                   {ritualLoggedToday ? "Ritual logged today" : "Log Daily Scent Ritual (+5 Tidy Guild pts)"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void surpriseMe()}
-                  disabled={busyAction === "blend" || ownedOils.length < 2}
-                  className="w-full rounded-full border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Surprise Me From My Shelf
-                </button>
+                <div className="relative">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScentPickerOpen((open) => !open);
+                        setScentPickerQuery("");
+                      }}
+                      aria-expanded={scentPickerOpen}
+                      aria-controls="diffuser-scent-picker"
+                      disabled={busyAction === "blend"}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-full border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Plus className="size-3.5" aria-hidden />
+                      Add Scent
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void surpriseMe()}
+                      disabled={busyAction === "blend" || ownedOils.length < 2}
+                      className="flex-1 rounded-full border border-stone-200 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Surprise Me From My Shelf
+                    </button>
+                  </div>
+                  {scentPickerOpen ? (
+                    <div
+                      id="diffuser-scent-picker"
+                      className="absolute inset-x-0 top-full z-20 mt-2 rounded-2xl border border-stone-200 bg-white p-3 shadow-lg"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="relative min-w-0 flex-1">
+                          <span className="sr-only">Search owned oils</span>
+                          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-stone-400" aria-hidden />
+                          <input
+                            autoFocus
+                            value={scentPickerQuery}
+                            onChange={(event) => setScentPickerQuery(event.target.value)}
+                            placeholder="Search owned oils…"
+                            className={`${inputClass} w-full pl-9 text-xs`}
+                          />
+                        </label>
+                        <span className="shrink-0 text-[10px] text-stone-400">
+                          {pickerSelectedOils.length}/3 selected
+                        </span>
+                      </div>
+                      <div className="mt-2 max-h-48 space-y-1 overflow-y-auto" aria-label="Owned oils">
+                        {pickerOils.length ? pickerOils.map((oil) => {
+                          const checked = scentPickerSelection.has(oil.id);
+                          return (
+                            <div
+                              key={oil.id}
+                              className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-stone-50"
+                            >
+                              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={!checked && pickerSelectedOils.length >= 3}
+                                  onChange={() => toggleScentPickerSelection(oil.id)}
+                                  className="size-3.5 rounded accent-zinc-900"
+                                />
+                                <span className="truncate text-xs text-zinc-800">{oil.name}</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const loaded = await loadOilsInDiffuser([oil]);
+                                  if (loaded) {
+                                    setScentPickerOpen(false);
+                                    setScentPickerSelection(new Set());
+                                  }
+                                }}
+                                disabled={busyAction === "blend"}
+                                className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                              >
+                                Add
+                              </button>
+                            </div>
+                          );
+                        }) : (
+                          <p className="px-2 py-3 text-center text-xs text-stone-500">
+                            {ownedOils.length
+                              ? "No owned oils match your search."
+                              : "Add an owned oil to start a diffuser blend."}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const loaded = await loadOilsInDiffuser(pickerSelectedOils);
+                          if (loaded) {
+                            setScentPickerOpen(false);
+                            setScentPickerSelection(new Set());
+                          }
+                        }}
+                        disabled={!pickerSelectedOils.length || busyAction === "blend"}
+                        className="mt-2 w-full rounded-full bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-stone-300"
+                      >
+                        Load selected in Diffuser
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
                 {ownedOils.length < 2 ? (
                   <p className="text-center text-[10px] text-stone-400">
                     Add two owned oils to unlock a shelf surprise.
@@ -904,7 +1166,7 @@ export function ApothecaryDashboard({
           </div>
         </section>
 
-        {blends.length ? (
+        {savedBlends.length ? (
           <section aria-labelledby="saved-blends-heading" className="space-y-3">
             <div className="flex items-end justify-between gap-3">
               <div>
@@ -915,10 +1177,10 @@ export function ApothecaryDashboard({
                   Saved Blends
                 </h2>
               </div>
-              <span className="text-xs text-stone-400">{blends.length} recipes</span>
+              <span className="text-xs text-stone-400">{savedBlends.length} recipes</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {blends.map((blend) => (
+              {savedBlends.map((blend) => (
                 <article key={blend.id} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
                   <div className="flex items-start justify-between gap-3">
                     <div>
@@ -1015,6 +1277,19 @@ export function ApothecaryDashboard({
               </button>
               <button
                 type="button"
+                onClick={toggleAllOilDetails}
+                aria-pressed={!allOilDetailsExpanded}
+                disabled={!oils.length}
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600 transition hover:bg-stone-50 disabled:opacity-40"
+              >
+                <ChevronDown
+                  className={`size-3.5 transition-transform ${allOilDetailsExpanded ? "rotate-180" : ""}`}
+                  aria-hidden
+                />
+                {allOilDetailsExpanded ? "Collapse details" : "Expand details"}
+              </button>
+              <button
+                type="button"
                 onClick={() => setRunningLowOnly((current) => !current)}
                 aria-pressed={runningLowOnly}
                 className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
@@ -1077,13 +1352,23 @@ export function ApothecaryDashboard({
                   oil={oil}
                   selected={selectedIds.has(oil.id)}
                   onToggleSelect={() => toggleOilSelection(oil.id)}
-                  busy={busyAction === oil.id}
+                  detailsCollapsed={
+                    oilDetailOverrides[oil.id] ?? !allOilDetailsExpanded
+                  }
+                  onToggleDetails={() =>
+                    toggleOilDetails(
+                      oil.id,
+                      oilDetailOverrides[oil.id] ?? !allOilDetailsExpanded,
+                    )
+                  }
+                  busy={busyAction === oil.id || busyAction === "blend"}
                   onEdit={() => {
                     setModalOil(oil);
                     setModalOpen(true);
                   }}
                   onDelete={() => void removeOil(oil)}
                   onMarkOwned={() => void patchOil(oil, { status: "owned" })}
+                  onDiffuse={() => void loadOilsInDiffuser([oil])}
                   onToggleLow={() =>
                     void patchOil(oil, { is_running_low: !oil.is_running_low })
                   }
@@ -1179,6 +1464,15 @@ export function ApothecaryDashboard({
               </button>
               <button
                 type="button"
+                onClick={() => void loadSelectedShelfOils()}
+                disabled={bulkBusy || busyAction === "blend" || !canLoadSelected}
+                title="Load one to three owned oils"
+                className="rounded-full border border-stone-200 px-4 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Load in Diffuser
+              </button>
+              <button
+                type="button"
                 onClick={() => void deleteSelectedOils()}
                 disabled={bulkBusy}
                 className="rounded-full border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-800 hover:bg-rose-100 disabled:opacity-50"
@@ -1195,6 +1489,11 @@ export function ApothecaryDashboard({
               </button>
             </div>
           </div>
+          {!canLoadSelected ? (
+            <p className="mx-auto max-w-6xl text-right text-[11px] text-stone-500">
+              Load one to three owned oils at a time.
+            </p>
+          ) : null}
         </div>
       ) : null}
     </main>

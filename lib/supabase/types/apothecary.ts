@@ -59,7 +59,7 @@ export type ApothecaryBulkUpdatePatch = {
 export type ApothecaryBlendOil = {
   oil_id: string;
   oil_name: string;
-  note_tier: ApothecaryNoteTier;
+  note_tier: "top" | "middle" | "base";
   drops: number;
 };
 
@@ -69,6 +69,7 @@ export type ApothecaryBlendRow = {
   title: string;
   recipe: ApothecaryBlendOil[];
   is_active_diffuser: boolean;
+  is_saved_formula: boolean;
   created_at: string;
   updated_at: string;
 };
