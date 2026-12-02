@@ -15,7 +15,7 @@ import type {
 const TRADITION_SELECT =
   "id, user_id, idea, details, is_done, created_at, updated_at";
 const ENTRY_SELECT =
-  "id, user_id, year, day_number, story_headline, story_text, photos, created_at, updated_at";
+  "id, user_id, year, day_number, entry_date, story_headline, story_text, photos, created_at, updated_at";
 const MOVIE_SELECT =
   "id, user_id, year, title, note, poster_url, is_watched, created_at, updated_at";
 
@@ -68,6 +68,7 @@ function normalizeEntry(row: Record<string, unknown>): DecemberMagicEntryRow {
     user_id: row.user_id as string,
     year: Number(row.year),
     day_number: Number(row.day_number),
+    entry_date: row.entry_date as string,
     story_headline:
       typeof row.story_headline === "string" ? row.story_headline : null,
     story_text: typeof row.story_text === "string" ? row.story_text : null,
@@ -366,12 +367,13 @@ export async function upsertDecemberMagicEntry(
         user_id: user.id,
         year: input.year,
         day_number: input.day_number,
+        entry_date: `${input.year}-12-${String(input.day_number).padStart(2, "0")}`,
         story_headline: input.story_headline.trim() || null,
         story_text: input.story_text.trim() || null,
         photos: input.photos.slice(0, 4),
         updated_at: new Date().toISOString(),
       },
-      { onConflict: "user_id,year,day_number" },
+      { onConflict: "user_id,entry_date" },
     )
     .select(ENTRY_SELECT)
     .single();

@@ -45,6 +45,7 @@ export type DecemberMagicEntryRow = {
   user_id: string;
   year: number;
   day_number: number;
+  entry_date: string;
   story_headline: string | null;
   story_text: string | null;
   photos: DecemberMagicPhoto[];
