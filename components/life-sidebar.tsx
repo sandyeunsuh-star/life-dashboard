@@ -16,11 +16,14 @@ import {
   Snowflake,
   Sprout,
   Waves,
+  Wrench,
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
+import { SignOutButton } from "@/app/sign-out-button";
 
 type SidebarItem = {
   label: string;
@@ -44,6 +47,7 @@ const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
       { label: "Home Lab", href: "/home-lab", icon: FlaskConical },
       { label: "The Vault", href: "/vault", icon: LockKeyhole },
       { label: "Apothecary", href: "/apothecary", icon: Sprout },
+      { label: "Maintenance", href: "/maintenance", icon: Wrench },
     ],
   },
   {
@@ -173,6 +177,11 @@ function SidebarContents({
           </section>
         ))}
       </nav>
+      {mobile ? (
+        <footer className="shrink-0 border-t border-zinc-200 p-3">
+          <SignOutButton />
+        </footer>
+      ) : null}
     </>
   );
 }
