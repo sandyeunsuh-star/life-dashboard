@@ -30,12 +30,27 @@ export function TidyGuildProgressStrip({
 
   const reload = useCallback(async () => {
     const supabase = createBrowserClientInstance();
-    const { data } = await fetchTidyGoalProgress(supabase);
+    const { data, error } = await fetchTidyGoalProgress(supabase);
+    if (error) {
+      console.error("[tidy-goals] progress refresh failed:", error.message);
+      return;
+    }
     if (data) setProgress(data);
   }, []);
 
   useEffect(() => {
-    void reload();
+    void Promise.resolve().then(reload);
+    const refresh = () => void reload();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void reload();
+    };
+
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [reload, refreshToken]);
 
   return (

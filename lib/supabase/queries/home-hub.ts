@@ -17,7 +17,7 @@ import { listKnittingPatterns } from "@/lib/supabase/queries/knitting-patterns";
 import { fetchTidyGoalProgress } from "@/lib/supabase/queries/tidy-goals";
 import { listShipments } from "@/lib/supabase/queries/shipments";
 import { getOrCreateUserSettings } from "@/lib/supabase/queries/user-settings";
-import { ensureCurrentWeekPlan } from "@/lib/supabase/queries/weekly-plans";
+import { ensureWeekPlanForWeekStart } from "@/lib/supabase/queries/weekly-plans";
 import { resolveKnittingCoverUrl } from "@/lib/supabase/storage/pattern-covers";
 import { requireAuthUser } from "@/lib/supabase/require-auth-user";
 import type { CurrentsDigitalPaper } from "@/lib/supabase/types/currents-paper";
@@ -29,7 +29,12 @@ import type { TidyGoalProgress } from "@/lib/supabase/types/tidy-goals";
 import type { UserSettingsRow } from "@/lib/supabase/types/user-settings";
 import type { WeeklyPlanRow } from "@/lib/supabase/types/weekly-plan";
 import type { DayKey } from "@/lib/weekly/constants";
-import { todayDayKey } from "@/lib/weekly/dates";
+import {
+  getMondayOfWeek,
+  parseDateString,
+  todayDayKey,
+  toDateString,
+} from "@/lib/weekly/dates";
 
 export type HomeHubVinyl = {
   id: string;
@@ -116,7 +121,8 @@ export async function fetchHomeHubSnapshot(
 
   const todayDate = todayLocalDateIso();
   const currentPeriod = currentPeriodYm();
-  const now = new Date();
+  const today = parseDateString(todayDate);
+  const weekStart = toDateString(getMondayOfWeek(today));
   const [
     settingsResult,
     planResult,
@@ -131,7 +137,7 @@ export async function fetchHomeHubSnapshot(
     blendsResult,
   ] = await Promise.all([
     getOrCreateUserSettings(supabase),
-    ensureCurrentWeekPlan(supabase),
+    ensureWeekPlanForWeekStart(supabase, weekStart),
     fetchTidyGoalProgress(supabase),
     listShipments(supabase),
     listCurrentsEntries(supabase),
@@ -180,7 +186,7 @@ export async function fetchHomeHubSnapshot(
     };
   }
 
-  const dayKey = todayDayKey(planResult.data.week_start, now);
+  const dayKey = todayDayKey(planResult.data.week_start, today);
   if (!dayKey) {
     return {
       data: null,

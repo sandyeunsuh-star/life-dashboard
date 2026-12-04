@@ -1,6 +1,9 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
-import { localDateKeyFromIso } from "@/lib/tidy/backdate-dates";
+import {
+  localDateKeyFromIso,
+  todayLocalDateIso,
+} from "@/lib/tidy/backdate-dates";
 import {
   startOfLocalMonth,
   startOfLocalWeek,
@@ -142,6 +145,7 @@ export async function fetchTidyGoalProgress(
 
   const goals = await ensureTidyGoals(supabase, user.id);
   const now = new Date();
+  const todayDate = todayLocalDateIso(now);
   const weekStart = startOfLocalWeek(now);
   const weekEnd = new Date(
     weekStart.getFullYear(),
@@ -156,7 +160,7 @@ export async function fetchTidyGoalProgress(
     .select("points, delta, kind, created_at")
     .eq("user_id", user.id)
     .gte("created_at", rangeStart.toISOString())
-    .lt("created_at", new Date(month.end.getTime() + 1).toISOString());
+    .lt("created_at", month.end.toISOString());
 
   if (error) {
     logSupabaseError("fetchTidyGoalProgress", error);
@@ -164,20 +168,22 @@ export async function fetchTidyGoalProgress(
   }
 
   const rows = data ?? [];
-  const todayKey = toDateString(now);
   const weekStartKey = toDateString(weekStart);
   const weekEndKey = toDateString(new Date(weekEnd.getTime() - 1));
   const todayRows = rows.filter(
-    (r) => localDateKeyFromIso(r.created_at as string) === todayKey,
+    (r) => localDateKeyFromIso(r.created_at as string) === todayDate,
   );
   const weekRows = rows.filter((r) => {
     const key = localDateKeyFromIso(r.created_at as string);
     return key >= weekStartKey && key <= weekEndKey;
   });
+  const monthRows = rows.filter((r) =>
+    localDateKeyFromIso(r.created_at as string).startsWith(todayDate.slice(0, 7)),
+  );
 
   const today = sumEarnedLogs(todayRows);
   const week = sumEarnedLogs(weekRows);
-  const monthSum = sumEarnedLogs(rows);
+  const monthSum = sumEarnedLogs(monthRows);
 
   return {
     data: {

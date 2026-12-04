@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Check,
@@ -12,15 +13,18 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import {useCallback, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { HomeBannerEditor } from "@/app/home-hub/home-banner-editor";
+import { TidyGuildProgressStrip } from "@/app/weekly/tidy-guild-progress-strip";
+import { WeeklyTaskPointsBadge } from "@/app/weekly/weekly-task-points";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { updateHomeBanner } from "@/lib/supabase/queries/user-settings";
 import { setMusicVinylSpinning } from "@/lib/supabase/queries/music-lounge";
 import { syncWeeklyTaskChecked } from "@/lib/supabase/queries/weekly-tidy-sync";
 import { revalidateAfterTidyPoints } from "@/lib/tidy/revalidate-after-points";
+import { weeklyTaskPoints } from "@/lib/weekly/task-points";
 import type { GratitudeMemoryPick } from "@/lib/supabase/types/gratitude";
 import type { HomeHubSnapshot, HomeHubVinyl } from "@/lib/supabase/queries/home-hub";
 import type { WeeklyDays, WeeklyTask } from "@/lib/weekly/constants";
@@ -122,11 +126,7 @@ function TaskRow({
       <span className={`min-w-0 flex-1 text-xs leading-relaxed ${task.checked ? "text-stone-400 line-through" : "text-stone-800"}`}>
         {task.text}
       </span>
-      {task.points ? (
-        <span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 font-mono text-[9px] text-amber-900">
-          +{task.points}
-        </span>
-      ) : null}
+      <WeeklyTaskPointsBadge points={weeklyTaskPoints(task)} />
     </label>
   );
 }
@@ -193,11 +193,102 @@ function RecordCover({
   );
 }
 
-export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
+function TodayWeeklyTasks({
+  planId,
+  initialDays,
+  dayKey,
+  onNotice,
+  onProgressChanged,
+}: {
+  planId: string;
+  initialDays: WeeklyDays;
+  dayKey: HomeHubSnapshot["todayDayKey"];
+  onNotice: (message: string) => void;
+  onProgressChanged: () => void;
+}) {
+  const router = useRouter();
   const supabase = useMemo(() => createBrowserClientInstance(), []);
-  const [weeklyDays, setWeeklyDays] = useState<WeeklyDays>(initial.plan.days);
-  const [todayPoints, setTodayPoints] = useState(initial.tidyProgress.today_points);
+  const [weeklyDays, setWeeklyDays] = useState(initialDays);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const todayTasks = weeklyDays[dayKey] ?? [];
+  const completedTasks = todayTasks.filter((task) => task.checked).length;
+
+  async function toggleWeeklyTask(task: WeeklyTask, checked: boolean) {
+    if (busyTaskId) return;
+    setBusyTaskId(task.id);
+    onNotice("");
+    try {
+      const result = await syncWeeklyTaskChecked(
+        supabase,
+        planId,
+        weeklyDays,
+        dayKey,
+        task,
+        checked,
+      );
+      if (result.error) {
+        throw new Error(formatSupabaseError(result.error));
+      }
+      setWeeklyDays(result.days);
+      onProgressChanged();
+      router.refresh();
+      if (result.pointsDelta !== 0) {
+        void revalidateAfterTidyPoints();
+        onNotice(
+          result.pointsDelta > 0
+            ? `Nice work — +${result.pointsDelta} points added today.`
+            : `${Math.abs(result.pointsDelta)} points returned to your daily progress.`,
+        );
+      }
+    } catch (error) {
+      onNotice(formatSupabaseError(error));
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  return (
+    <section className={cardClass} aria-labelledby="today-weekly-heading">
+      <CardHeading
+        eyebrow="Daily focus"
+        title="Today in Weekly"
+        icon={<Check className="size-4" aria-hidden />}
+        href="/weekly"
+        linkText="Open Full Week"
+      />
+      <p className="mb-2 ml-10 text-[10px] text-stone-500">
+        {completedTasks} of {todayTasks.length} tasks complete
+      </p>
+      {todayTasks.length ? (
+        <div className="space-y-0.5">
+          {todayTasks.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              busy={busyTaskId !== null}
+              onChange={(checked) => void toggleWeeklyTask(task, checked)}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="rounded-xl bg-[#FAF9F6] px-3 py-4 text-center text-xs text-stone-500">
+          Nothing scheduled today. Enjoy the breathing room.
+        </p>
+      )}
+      <Link
+        href="/weekly"
+        className="mt-3 inline-flex items-center gap-1 text-[10px] font-medium text-amber-800 hover:text-amber-950"
+      >
+        Open Full Week →
+      </Link>
+    </section>
+  );
+}
+
+export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
+  const router = useRouter();
+  const supabase = useMemo(() => createBrowserClientInstance(), []);
+  const [tidyProgressRefresh, setTidyProgressRefresh] = useState(0);
   const [bannerUrl, setBannerUrl] = useState(initial.settings.home_banner_url);
   const [bannerColor, setBannerColor] = useState(initial.settings.home_banner_color);
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
@@ -210,11 +301,20 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
   const [pattern, setPattern] = useState(initial.todayPattern);
   const [notice, setNotice] = useState("");
 
-  const todayTasks = weeklyDays[initial.todayDayKey] ?? [];
-  const progressPercent = Math.min(
-    100,
-    Math.max(0, (todayPoints / Math.max(1, initial.tidyProgress.daily_goal)) * 100),
-  );
+  useEffect(() => {
+    const refresh = () => router.refresh();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [router]);
+
   const bannerTextClass =
     bannerUrl || hexLuminance(bannerColor) < 0.42
       ? "text-white"
@@ -241,39 +341,6 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
     },
     [supabase],
   );
-
-  async function toggleWeeklyTask(task: WeeklyTask, checked: boolean) {
-    if (busyTaskId) return;
-    setBusyTaskId(task.id);
-    setNotice("");
-    try {
-      const result = await syncWeeklyTaskChecked(
-        supabase,
-        initial.plan.id,
-        weeklyDays,
-        initial.todayDayKey,
-        task,
-        checked,
-      );
-      if (result.error) {
-        throw new Error(formatSupabaseError(result.error));
-      }
-      setWeeklyDays(result.days);
-      setTodayPoints((current) => Math.max(0, current + result.pointsDelta));
-      if (result.pointsDelta !== 0) {
-        void revalidateAfterTidyPoints();
-        setNotice(
-          result.pointsDelta > 0
-            ? `Nice work — +${result.pointsDelta} points added today.`
-            : `${Math.abs(result.pointsDelta)} points returned to your daily progress.`,
-        );
-      }
-    } catch (error) {
-      setNotice(formatSupabaseError(error));
-    } finally {
-      setBusyTaskId(null);
-    }
-  }
 
   async function spinRandomRecord() {
     if (!initial.ownedRecords.length || spinBusy) return;
@@ -321,7 +388,6 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
     }
   }
 
-  const completedTasks = todayTasks.filter((task) => task.checked).length;
   const bannerStyle = {
     backgroundColor: bannerColor,
   };
@@ -381,39 +447,8 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
           </div>
         ) : null}
 
-        <section className={`${cardClass} mb-5`} aria-labelledby="points-heading">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-900">
-                <Sparkles className="size-4" aria-hidden />
-              </span>
-              <div>
-                <h2 id="points-heading" className="font-serif text-base">
-                  Today&apos;s Points Progress
-                </h2>
-                <p className="text-[10px] text-stone-500">
-                  {todayPoints} of {initial.tidyProgress.daily_goal} Tidy Guild points
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 sm:w-[42%]">
-              <div
-                className="h-2 flex-1 overflow-hidden rounded-full bg-stone-100"
-                role="progressbar"
-                aria-label="Today's Tidy Guild point progress"
-                aria-valuemin={0}
-                aria-valuemax={initial.tidyProgress.daily_goal}
-                aria-valuenow={Math.min(todayPoints, initial.tidyProgress.daily_goal)}
-              >
-                <div
-                  className="h-full rounded-full bg-amber-700 transition-all duration-500"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-              <span className="w-10 text-right font-mono text-[10px] text-stone-500">
-                {Math.round(progressPercent)}%
-              </span>
-            </div>
+        <section className="mb-5">
+          <div className="mb-2 flex justify-end gap-2">
             <div className="flex gap-2">
               <Link
                 href="/tidy-guild"
@@ -429,6 +464,7 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
               </Link>
             </div>
           </div>
+          <TidyGuildProgressStrip refreshToken={tidyProgressRefresh} />
         </section>
 
         {notice ? (
@@ -445,40 +481,16 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
           <div className="space-y-4">
-            <section className={cardClass} aria-labelledby="today-weekly-heading">
-              <CardHeading
-                eyebrow="Daily focus"
-                title="Today in Weekly"
-                icon={<Check className="size-4" aria-hidden />}
-                href="/weekly"
-                linkText="Open Full Week"
-              />
-              <p className="mb-2 ml-10 text-[10px] text-stone-500">
-                {completedTasks} of {todayTasks.length} tasks complete
-              </p>
-              {todayTasks.length ? (
-                <div className="space-y-0.5">
-                  {todayTasks.map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
-                      busy={busyTaskId !== null}
-                      onChange={(checked) => void toggleWeeklyTask(task, checked)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <p className="rounded-xl bg-[#FAF9F6] px-3 py-4 text-center text-xs text-stone-500">
-                  Nothing scheduled today. Enjoy the breathing room.
-                </p>
-              )}
-              <Link
-                href="/weekly"
-                className="mt-3 inline-flex items-center gap-1 text-[10px] font-medium text-amber-800 hover:text-amber-950"
-              >
-                Open Full Week →
-              </Link>
-            </section>
+            <TodayWeeklyTasks
+              key={`${initial.plan.id}:${initial.plan.updated_at}:${initial.todayDayKey}`}
+              planId={initial.plan.id}
+              initialDays={initial.plan.days}
+              dayKey={initial.todayDayKey}
+              onNotice={setNotice}
+              onProgressChanged={() =>
+                setTidyProgressRefresh((current) => current + 1)
+              }
+            />
 
             <section className={cardClass} aria-labelledby="shipments-heading">
               <CardHeading
