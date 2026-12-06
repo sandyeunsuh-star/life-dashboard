@@ -20,10 +20,18 @@ import { TidyGuildProgressStrip } from "@/app/weekly/tidy-guild-progress-strip";
 import { WeeklyTaskPointsBadge } from "@/app/weekly/weekly-task-points";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
-import { updateHomeBanner } from "@/lib/supabase/queries/user-settings";
+import { ensureWeekPlanForWeekStart } from "@/lib/supabase/queries/weekly-plans";
 import { setMusicVinylSpinning } from "@/lib/supabase/queries/music-lounge";
+import { updateHomeBanner } from "@/lib/supabase/queries/user-settings";
 import { syncWeeklyTaskChecked } from "@/lib/supabase/queries/weekly-tidy-sync";
+import { todayLocalDateIso } from "@/lib/tidy/backdate-dates";
 import { revalidateAfterTidyPoints } from "@/lib/tidy/revalidate-after-points";
+import {
+  getMondayOfWeek,
+  parseDateString,
+  todayDayKey as getTodayDayKey,
+  toDateString,
+} from "@/lib/weekly/dates";
 import { weeklyTaskPoints } from "@/lib/weekly/task-points";
 import type { GratitudeMemoryPick } from "@/lib/supabase/types/gratitude";
 import type { HomeHubSnapshot, HomeHubVinyl } from "@/lib/supabase/queries/home-hub";
@@ -289,31 +297,113 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
   const router = useRouter();
   const supabase = useMemo(() => createBrowserClientInstance(), []);
   const [tidyProgressRefresh, setTidyProgressRefresh] = useState(0);
+  const [liveToday, setLiveToday] = useState(initial.todayDate);
+  const [todayPlan, setTodayPlan] = useState(initial.plan);
+  const [todayPlanStatus, setTodayPlanStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const [todayPlanError, setTodayPlanError] = useState("");
+  const liveTodayRef = useRef(initial.todayDate);
+  const refreshRequestRef = useRef(0);
+  const activeRefreshDateRef = useRef<string | null>(null);
   const [bannerUrl, setBannerUrl] = useState(initial.settings.home_banner_url);
   const [bannerColor, setBannerColor] = useState(initial.settings.home_banner_color);
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
   const bannerHoldTimer = useRef<number | null>(null);
   const greeting = "Welcome home";
-  const dateLabel = localDateLabel(initial.todayDate);
+  const dateLabel = localDateLabel(liveToday);
   const [spinningRecord, setSpinningRecord] = useState(initial.spinningRecord);
   const [spinBusy, setSpinBusy] = useState(false);
   const [memory, setMemory] = useState(initial.initialGratitudeMemory);
   const [pattern, setPattern] = useState(initial.todayPattern);
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    const refresh = () => router.refresh();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") router.refresh();
-    };
+  const refreshTodayData = useCallback(
+    async (force = false, refreshRoute = false) => {
+      const date = todayLocalDateIso();
+      const dateChanged = date !== liveTodayRef.current;
+      if (!force && !dateChanged) return;
+      if (activeRefreshDateRef.current === date) {
+        if (refreshRoute) router.refresh();
+        return;
+      }
 
-    window.addEventListener("focus", refresh);
+      const requestId = ++refreshRequestRef.current;
+      activeRefreshDateRef.current = date;
+      liveTodayRef.current = date;
+      setLiveToday(date);
+      if (dateChanged || refreshRoute) {
+        setTidyProgressRefresh((current) => current + 1);
+      }
+      if (dateChanged) setTodayPlanStatus("loading");
+      setTodayPlanError("");
+      if (dateChanged || refreshRoute) router.refresh();
+
+      try {
+        const weekStart = toDateString(getMondayOfWeek(parseDateString(date)));
+        const result = await ensureWeekPlanForWeekStart(supabase, weekStart);
+        if (result.error || !result.data) {
+          throw new Error(
+            formatSupabaseError(
+              result.error ?? "Today's Weekly tasks could not be loaded.",
+            ),
+          );
+        }
+        if (
+          requestId !== refreshRequestRef.current ||
+          todayLocalDateIso() !== date
+        ) {
+          return;
+        }
+        setTodayPlan(result.data);
+        setTodayPlanStatus("ready");
+      } catch (error) {
+        if (requestId !== refreshRequestRef.current) return;
+        const message = formatSupabaseError(error);
+        console.error("[home] today's Weekly tasks refresh failed:", message);
+        setTodayPlanError(message);
+        setTodayPlanStatus("error");
+      } finally {
+        if (activeRefreshDateRef.current === date) {
+          activeRefreshDateRef.current = null;
+        }
+      }
+    },
+    [router, supabase],
+  );
+
+  useEffect(() => {
+    void Promise.resolve().then(() => refreshTodayData(true));
+    const refreshOnResume = () => {
+      void refreshTodayData(true, true);
+    };
+    const checkForDateChange = () => {
+      if (todayLocalDateIso() !== liveTodayRef.current) {
+        void refreshTodayData(true, true);
+      }
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refreshOnResume();
+    };
+    const intervalId = window.setInterval(checkForDateChange, 60_000);
+
+    window.addEventListener("focus", refreshOnResume);
+    window.addEventListener("pageshow", refreshOnResume);
+    window.addEventListener("online", refreshOnResume);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
-      window.removeEventListener("focus", refresh);
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", refreshOnResume);
+      window.removeEventListener("pageshow", refreshOnResume);
+      window.removeEventListener("online", refreshOnResume);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [router]);
+  }, [refreshTodayData]);
+
+  const liveDayKey = getTodayDayKey(
+    todayPlan.week_start,
+    parseDateString(liveToday),
+  );
 
   const bannerTextClass =
     bannerUrl || hexLuminance(bannerColor) < 0.42
@@ -464,7 +554,10 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
               </Link>
             </div>
           </div>
-          <TidyGuildProgressStrip refreshToken={tidyProgressRefresh} />
+          <TidyGuildProgressStrip
+            todayDate={liveToday}
+            refreshToken={tidyProgressRefresh}
+          />
         </section>
 
         {notice ? (
@@ -481,16 +574,35 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
           <div className="space-y-4">
-            <TodayWeeklyTasks
-              key={`${initial.plan.id}:${initial.plan.updated_at}:${initial.todayDayKey}`}
-              planId={initial.plan.id}
-              initialDays={initial.plan.days}
-              dayKey={initial.todayDayKey}
-              onNotice={setNotice}
-              onProgressChanged={() =>
-                setTidyProgressRefresh((current) => current + 1)
-              }
-            />
+            {todayPlanStatus === "ready" && liveDayKey ? (
+              <TodayWeeklyTasks
+                key={`${todayPlan.id}:${todayPlan.updated_at}:${liveToday}`}
+                planId={todayPlan.id}
+                initialDays={todayPlan.days}
+                dayKey={liveDayKey}
+                onNotice={setNotice}
+                onProgressChanged={() =>
+                  setTidyProgressRefresh((current) => current + 1)
+                }
+              />
+            ) : (
+              <section className={cardClass} aria-live="polite">
+                <p className="text-sm text-stone-600">
+                  {todayPlanStatus === "error"
+                    ? todayPlanError
+                    : "Refreshing today’s Weekly tasks…"}
+                </p>
+                {todayPlanStatus === "error" ? (
+                  <button
+                    type="button"
+                    onClick={() => void refreshTodayData(true, true)}
+                    className="mt-3 text-xs font-medium text-amber-800 hover:text-amber-950"
+                  >
+                    Try again
+                  </button>
+                ) : null}
+              </section>
+            )}
 
             <section className={cardClass} aria-labelledby="shipments-heading">
               <CardHeading

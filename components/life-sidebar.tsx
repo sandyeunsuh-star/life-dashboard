@@ -10,9 +10,11 @@ import {
   LockKeyhole,
   Map,
   Music2,
+  Package,
   PanelLeftClose,
   PanelLeftOpen,
   Palette,
+  Scissors,
   Snowflake,
   Sprout,
   Waves,
@@ -48,6 +50,7 @@ const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
       { label: "The Vault", href: "/vault", icon: LockKeyhole },
       { label: "Apothecary", href: "/apothecary", icon: Sprout },
       { label: "Maintenance", href: "/maintenance", icon: Wrench },
+      { label: "Inventory", href: "/inventory", icon: Package },
     ],
   },
   {
@@ -61,6 +64,7 @@ const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
       },
       { label: "Reading Library", href: "/library", icon: BookOpen },
       { label: "Music Lounge", href: "/music-lounge", icon: Music2 },
+      { label: "WIP Bench", href: "/wip-bench", icon: Scissors },
     ],
   },
   {

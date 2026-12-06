@@ -132,6 +132,7 @@ export async function upsertTidyGoals(
 
 export async function fetchTidyGoalProgress(
   supabase: SupabaseClient,
+  now: Date = new Date(),
 ): Promise<{ data: TidyGoalProgress | null; error: PostgrestError | null }> {
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) {
@@ -144,7 +145,6 @@ export async function fetchTidyGoalProgress(
   }
 
   const goals = await ensureTidyGoals(supabase, user.id);
-  const now = new Date();
   const todayDate = todayLocalDateIso(now);
   const weekStart = startOfLocalWeek(now);
   const weekEnd = new Date(

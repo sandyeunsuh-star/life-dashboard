@@ -9,6 +9,7 @@ import { createServerClientInstance } from "@/lib/supabase/server";
 export const instant = false;
 
 async function HomeContent() {
+  // Cache Components reject `dynamic` and `revalidate` route configs.
   await connection();
   const supabase = await createServerClientInstance();
   const result = await fetchHomeHubSnapshot(supabase);
