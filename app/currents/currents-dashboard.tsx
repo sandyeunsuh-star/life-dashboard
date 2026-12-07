@@ -4,17 +4,20 @@ import { Plus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { CurrentsEntryCard } from "@/app/currents/currents-entry-card";
+import { CurrentCraftWip } from "@/app/currents/current-craft-wip";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { deleteCurrentsEntry } from "@/lib/supabase/queries/currents";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { currentPeriodYm, periodLabelFromYm } from "@/lib/currents/period";
 import type { CurrentsEntryRow } from "@/lib/supabase/types/currents";
 import type { CurrentsDigitalPaper } from "@/lib/supabase/types/currents-paper";
+import type { WipProject } from "@/lib/supabase/types/wip-bench";
 
 type CurrentsDashboardProps = {
   initialEntries: CurrentsEntryRow[];
   serverCurrentYm: string;
   digitalPapers: CurrentsDigitalPaper[];
+  initialFeaturedCraftWip: WipProject | null;
 };
 
 type NewDraft = {
@@ -39,10 +42,12 @@ export function CurrentsDashboard({
   initialEntries,
   serverCurrentYm,
   digitalPapers,
+  initialFeaturedCraftWip,
 }: CurrentsDashboardProps) {
   const [entries, setEntries] = useState(() => sortEntries(initialEntries));
   const [toast, setToast] = useState<string | null>(null);
   const [newDraft, setNewDraft] = useState<NewDraft | null>(null);
+  const [featuredCraftWip, setFeaturedCraftWip] = useState(initialFeaturedCraftWip);
   const draftRef = useRef<HTMLDivElement>(null);
 
   const currentYm = serverCurrentYm || currentPeriodYm();
@@ -133,6 +138,12 @@ export function CurrentsDashboard({
           New Currents entry
         </button>
       </header>
+
+      <CurrentCraftWip
+        project={featuredCraftWip}
+        onSaved={setFeaturedCraftWip}
+        onNotice={showToast}
+      />
 
       {!hasCurrentMonth && !newDraft ? (
         <CurrentsMonthBanner

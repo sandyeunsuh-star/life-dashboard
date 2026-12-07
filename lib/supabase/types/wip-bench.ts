@@ -1,5 +1,13 @@
 export type WipProjectStatus = "active" | "paused" | "idea" | "finished";
 
+export const WIP_STARTER_CATEGORIES = [
+  "Sewing",
+  "Scrapbooking",
+  "Knitting & Crochet",
+  "Stained Glass",
+  "Paper & Mixed Media",
+];
+
 export type WipProjectStep = {
   id: string;
   text: string;
@@ -25,6 +33,9 @@ export type WipProject = {
   notes: string | null;
   reflection_notes: string | null;
   image_url: string | null;
+  reference_images: string[];
+  linked_inventory_ids: string[];
+  is_featured_in_currents: boolean;
   finished_at: string | null;
   created_at: string;
   updated_at: string;

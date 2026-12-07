@@ -2,6 +2,7 @@ import { connection } from "next/server";
 
 import { WipBenchDashboard } from "@/app/wip-bench/wip-bench-dashboard";
 import { formatSupabaseError } from "@/lib/supabase/errors";
+import { fetchInventorySnapshot } from "@/lib/supabase/queries/inventory";
 import { listWipProjects } from "@/lib/supabase/queries/wip-bench";
 import { createServerClientInstance } from "@/lib/supabase/server";
 
@@ -10,9 +11,21 @@ export const instant = false;
 export default async function WipBenchPage() {
   await connection();
   const supabase = await createServerClientInstance();
-  const result = await listWipProjects(supabase);
-  if (result.error) {
-    throw new Error(formatSupabaseError(result.error));
+  const [projectsResult, inventoryResult] = await Promise.all([
+    listWipProjects(supabase),
+    fetchInventorySnapshot(supabase),
+  ]);
+  if (projectsResult.error) {
+    throw new Error(formatSupabaseError(projectsResult.error));
   }
-  return <WipBenchDashboard initialProjects={result.data ?? []} />;
+  if (inventoryResult.error) {
+    throw new Error(formatSupabaseError(inventoryResult.error));
+  }
+  return (
+    <WipBenchDashboard
+      initialProjects={projectsResult.data ?? []}
+      initialInventoryCollections={inventoryResult.data?.collections ?? []}
+      initialInventoryItems={inventoryResult.data?.items ?? []}
+    />
+  );
 }

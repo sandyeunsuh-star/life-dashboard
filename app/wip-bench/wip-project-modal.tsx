@@ -19,6 +19,12 @@ import {
 } from "react";
 
 import type {
+  InventoryCollection,
+  InventoryItem,
+  InventoryItemInput,
+  InventoryStatus,
+} from "@/lib/supabase/types/inventory";
+import type {
   WipProject,
   WipProjectInput,
   WipProjectStatus,
@@ -41,6 +47,9 @@ function emptyInput(status: WipProjectStatus): WipProjectInput {
     notes: "",
     reflection_notes: "",
     image_url: null,
+    reference_images: [],
+    linked_inventory_ids: [],
+    is_featured_in_currents: false,
     finished_at: status === "finished" ? today() : null,
   };
 }
@@ -57,6 +66,9 @@ function projectInput(project: WipProject): WipProjectInput {
     notes: project.notes,
     reflection_notes: project.reflection_notes,
     image_url: project.image_url,
+    reference_images: project.reference_images,
+    linked_inventory_ids: project.linked_inventory_ids,
+    is_featured_in_currents: project.is_featured_in_currents,
     finished_at: project.finished_at,
   };
 }
@@ -69,24 +81,39 @@ export function WipProjectModal({
   project,
   preselectedStatus = "active",
   categories,
+  inventoryCollections,
+  inventoryItems,
   onAddCategory,
+  onAddInventoryItem,
   onClose,
   onSave,
 }: {
   project: WipProject | null;
   preselectedStatus?: WipProjectStatus;
   categories: string[];
+  inventoryCollections: InventoryCollection[];
+  inventoryItems: InventoryItem[];
   onAddCategory: (category: string) => string | null;
+  onAddInventoryItem: (input: InventoryItemInput) => Promise<InventoryItem>;
   onClose: () => void;
-  onSave: (input: WipProjectInput, imageFile: File | null) => Promise<void>;
+  onSave: (
+    input: WipProjectInput,
+    imageFile: File | null,
+    referenceFiles: File[],
+  ) => Promise<void>;
 }) {
   const [form, setForm] = useState<WipProjectInput>(() =>
     project ? projectInput(project) : emptyInput(preselectedStatus),
   );
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [referenceFiles, setReferenceFiles] = useState<File[]>([]);
   const previewUrl = useMemo(
     () => (imageFile ? URL.createObjectURL(imageFile) : null),
     [imageFile],
+  );
+  const referencePreviewUrls = useMemo(
+    () => referenceFiles.map((file) => URL.createObjectURL(file)),
+    [referenceFiles],
   );
   const [saving, setSaving] = useState(false);
   const [newStep, setNewStep] = useState("");
@@ -94,12 +121,25 @@ export function WipProjectModal({
   const [categoryDraft, setCategoryDraft] = useState("");
   const [categoryError, setCategoryError] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [inventorySearch, setInventorySearch] = useState("");
+  const [addingInventoryItem, setAddingInventoryItem] = useState(false);
+  const [inventoryName, setInventoryName] = useState("");
+  const [inventoryCollectionId, setInventoryCollectionId] = useState(
+    inventoryCollections[0]?.id ?? "",
+  );
+  const [inventoryStatus, setInventoryStatus] = useState<InventoryStatus>("wishlist");
+  const [inventoryError, setInventoryError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const categoryInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
+
+  useEffect(
+    () => () => referencePreviewUrls.forEach((url) => URL.revokeObjectURL(url)),
+    [referencePreviewUrls],
+  );
 
   useEffect(() => {
     if (addingCategory) categoryInputRef.current?.focus();
@@ -135,6 +175,8 @@ export function WipProjectModal({
     setForm((current) => ({
       ...current,
       status,
+      is_featured_in_currents:
+        status === "active" ? current.is_featured_in_currents : false,
       finished_at:
         status === "finished"
           ? current.status === "finished" && current.finished_at
@@ -142,6 +184,33 @@ export function WipProjectModal({
             : today()
           : null,
     }));
+  }
+
+  async function addInventorySupply() {
+    if (!inventoryName.trim() || !inventoryCollectionId) {
+      setInventoryError("Choose a collection and enter an item name.");
+      return;
+    }
+    try {
+      const item = await onAddInventoryItem({
+        collection_id: inventoryCollectionId,
+        name: inventoryName.trim(),
+        status: inventoryStatus,
+        image_url: null,
+        tags: [],
+        notes: null,
+        custom_fields: {},
+      });
+      setValue(
+        "linked_inventory_ids",
+        [...new Set([...form.linked_inventory_ids, item.id])],
+      );
+      setInventoryName("");
+      setInventoryError("");
+      setAddingInventoryItem(false);
+    } catch (error) {
+      setInventoryError(error instanceof Error ? error.message : "Could not add inventory item.");
+    }
   }
 
   function acceptImage(file: File | undefined) {
@@ -211,7 +280,7 @@ export function WipProjectModal({
     if (saving || !form.title.trim() || !form.category.trim()) return;
     setSaving(true);
     try {
-      await onSave(form, imageFile);
+      await onSave(form, imageFile, referenceFiles);
     } finally {
       setSaving(false);
     }
@@ -361,6 +430,23 @@ export function WipProjectModal({
               ) : null}
             </div>
 
+            {form.status === "active" ? (
+              <label className="flex items-start gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+                <input
+                  type="checkbox"
+                  checked={form.is_featured_in_currents}
+                  onChange={(event) =>
+                    setValue("is_featured_in_currents", event.target.checked)
+                  }
+                  className="mt-0.5 size-4 accent-zinc-900"
+                />
+                <span>
+                  <span className="block text-xs font-medium text-zinc-800">Feature in Currents</span>
+                  <span className="mt-0.5 block text-[11px] text-zinc-500">Show this active project in Currents and on Home.</span>
+                </span>
+              </label>
+            ) : null}
+
             <section>
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -410,6 +496,129 @@ export function WipProjectModal({
                   <Link2 className="size-3.5" aria-hidden /> No links added yet.
                 </p>
               )}
+            </section>
+
+            <section>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className={labelClass}>Linked Supplies from Inventory</h3>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">Attach owned supplies or wishlist items to this project.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAddingInventoryItem((open) => !open)}
+                  disabled={!inventoryCollections.length}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                >
+                  <Plus className="size-3.5" aria-hidden /> Add to Inventory
+                </button>
+              </div>
+              {form.linked_inventory_ids
+                .filter((id) => !inventoryItems.some((item) => item.id === id))
+                .map((id) => (
+                  <div key={id} className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-2 py-2 text-[10px] text-amber-900">
+                    <span>Linked inventory item is unavailable</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setValue(
+                          "linked_inventory_ids",
+                          form.linked_inventory_ids.filter((entry) => entry !== id),
+                        )
+                      }
+                      className="font-medium underline underline-offset-2"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              {inventoryCollections.length ? (
+                <>
+                  <input
+                    value={inventorySearch}
+                    onChange={(event) => setInventorySearch(event.target.value)}
+                    placeholder="Search inventory supplies..."
+                    aria-label="Search inventory supplies"
+                    className={`${fieldClass} mt-2`}
+                  />
+                  <div className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-zinc-200 p-1.5">
+                    {inventoryItems
+                      .filter((item) => {
+                        const collectionName =
+                          inventoryCollections.find((entry) => entry.id === item.collection_id)?.title ?? "";
+                        const query = inventorySearch.trim().toLocaleLowerCase();
+                        return !query || [item.name, item.status, collectionName]
+                          .some((value) => value.toLocaleLowerCase().includes(query));
+                      })
+                      .map((item) => {
+                        const collectionName =
+                          inventoryCollections.find((entry) => entry.id === item.collection_id)?.title ?? "Inventory";
+                        const checked = form.linked_inventory_ids.includes(item.id);
+                        return (
+                          <label key={item.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-zinc-50">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) =>
+                                setValue(
+                                  "linked_inventory_ids",
+                                  event.target.checked
+                                    ? [...form.linked_inventory_ids, item.id]
+                                    : form.linked_inventory_ids.filter((id) => id !== item.id),
+                                )
+                              }
+                              className="size-4 shrink-0 accent-zinc-900"
+                            />
+                            {item.image_url ? (
+                              <img src={item.image_url} alt="" className="size-9 shrink-0 rounded-lg border border-zinc-200 object-cover" />
+                            ) : (
+                              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-400"><Scissors className="size-4" aria-hidden /></span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-zinc-800">{item.name}</span>
+                              <span className="block truncate text-[10px] text-zinc-500">{collectionName}</span>
+                            </span>
+                            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${item.status === "owned" ? "border-zinc-200 bg-zinc-100 text-zinc-700" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                              {item.status === "owned" ? "Owned" : "Wishlist"}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    {!inventoryItems.length ? (
+                      <p className="px-2 py-4 text-center text-xs text-zinc-500">No inventory items yet.</p>
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+                <p className="mt-2 rounded-xl bg-zinc-50 px-3 py-3 text-xs text-zinc-500">
+                  Create an Inventory collection first. <a href="/inventory" className="font-medium text-zinc-800 underline underline-offset-2">Open Inventory</a>
+                </p>
+              )}
+              {addingInventoryItem && inventoryCollections.length ? (
+                <div className="mt-2 space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+                  <input
+                    value={inventoryName}
+                    onChange={(event) => setInventoryName(event.target.value)}
+                    placeholder="New supply name"
+                    aria-label="New inventory item name"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-400"
+                  />
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <select value={inventoryCollectionId} onChange={(event) => setInventoryCollectionId(event.target.value)} aria-label="Inventory collection" className="min-w-0 rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs">
+                      {inventoryCollections.map((collection) => <option key={collection.id} value={collection.id}>{collection.title}</option>)}
+                    </select>
+                    <select value={inventoryStatus} onChange={(event) => setInventoryStatus(event.target.value as InventoryStatus)} aria-label="Inventory item status" className="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs">
+                      <option value="wishlist">Wishlist</option>
+                      <option value="owned">Owned</option>
+                    </select>
+                  </div>
+                  {inventoryError ? <p className="text-[11px] text-rose-600">{inventoryError}</p> : null}
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setAddingInventoryItem(false)} className="rounded-lg px-2.5 py-1.5 text-xs text-zinc-600 hover:bg-white">Cancel</button>
+                    <button type="button" onClick={() => void addInventorySupply()} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-700">Add and link</button>
+                  </div>
+                </div>
+              ) : null}
             </section>
 
             <section>
@@ -506,6 +715,82 @@ export function WipProjectModal({
                 className={fieldClass}
               />
             </label>
+
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className={labelClass}>Inspiration References</h3>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">Keep screenshots that guide this project.</p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">
+                  <ImagePlus className="size-3.5" aria-hidden /> Add images
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(event) => {
+                      setReferenceFiles((current) => [
+                        ...current,
+                        ...Array.from(event.target.files ?? []).filter((file) =>
+                          file.type.startsWith("image/"),
+                        ),
+                      ]);
+                      event.currentTarget.value = "";
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+              {form.reference_images.length || referenceFiles.length ? (
+                <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                  {form.reference_images.map((image, index) => (
+                    <div key={`${image}-${index}`} className="relative shrink-0">
+                      <img
+                        src={image}
+                        alt={`Inspiration reference ${index + 1}`}
+                        className="size-16 rounded-lg border border-zinc-200 bg-zinc-50 object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setValue(
+                            "reference_images",
+                            form.reference_images.filter((_, entryIndex) => entryIndex !== index),
+                          )
+                        }
+                        aria-label={`Remove inspiration reference ${index + 1}`}
+                        className="absolute -right-1.5 -top-1.5 inline-flex size-5 items-center justify-center rounded-full bg-zinc-900 text-white"
+                      >
+                        <X className="size-3" aria-hidden />
+                      </button>
+                    </div>
+                  ))}
+                  {referencePreviewUrls.map((url, index) => (
+                    <div key={`${url}-${index}`} className="relative shrink-0">
+                      <img
+                        src={url}
+                        alt={`New inspiration reference ${index + 1}`}
+                        className="size-16 rounded-lg border border-zinc-200 bg-zinc-50 object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReferenceFiles((current) =>
+                            current.filter((_, entryIndex) => entryIndex !== index),
+                          )
+                        }
+                        aria-label={`Remove new inspiration reference ${index + 1}`}
+                        className="absolute -right-1.5 -top-1.5 inline-flex size-5 items-center justify-center rounded-full bg-zinc-900 text-white"
+                      >
+                        <X className="size-3" aria-hidden />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-zinc-400">No inspiration images attached.</p>
+              )}
+            </section>
 
             <div>
               <span className={labelClass}>Progress / Finished Photo</span>

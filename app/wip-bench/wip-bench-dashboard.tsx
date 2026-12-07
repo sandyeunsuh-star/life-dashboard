@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Scissors,
+  Sparkles,
   Trash2,
   Video,
 } from "lucide-react";
@@ -25,7 +26,9 @@ import {
   saveWipProject,
   setWipProjectStatus,
   updateWipProjectSteps,
+  setWipProjectFeaturedInCurrents,
 } from "@/lib/supabase/queries/wip-bench";
+import { saveInventoryItem } from "@/lib/supabase/queries/inventory";
 import { uploadWipBenchImage } from "@/lib/supabase/storage/wip-bench";
 import { ensureCurrentWeekPlan, upsertWeeklyPlanDays } from "@/lib/supabase/queries/weekly-plans";
 import type {
@@ -33,16 +36,15 @@ import type {
   WipProjectInput,
   WipProjectStatus,
 } from "@/lib/supabase/types/wip-bench";
+import type {
+  InventoryCollection,
+  InventoryItem,
+  InventoryItemInput,
+} from "@/lib/supabase/types/inventory";
+import { WIP_STARTER_CATEGORIES } from "@/lib/supabase/types/wip-bench";
 import { DAY_KEYS, type DayKey, type WeeklyTask } from "@/lib/weekly/constants";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 
-const STARTER_CATEGORIES = [
-  "Sewing",
-  "Scrapbooking",
-  "Knitting & Crochet",
-  "Stained Glass",
-  "Paper & Mixed Media",
-];
 const CUSTOM_CATEGORIES_KEY = "wip_bench_custom_categories";
 type StageFilter = "active" | "paused" | "idea" | "all";
 
@@ -162,6 +164,8 @@ function ProjectCard({
   onSetStatus,
   onToggleNextStep,
   onAddToWeekly,
+  linkedInventoryItems,
+  onToggleCurrents,
 }: {
   project: WipProject;
   busy: boolean;
@@ -170,6 +174,8 @@ function ProjectCard({
   onSetStatus: (status: WipProjectStatus) => void;
   onToggleNextStep: () => void;
   onAddToWeekly: () => void;
+  linkedInventoryItems: { item: InventoryItem; collectionTitle: string }[];
+  onToggleCurrents: () => void;
 }) {
   const nextStepIndex = project.steps.findIndex((step) => !step.checked);
   const nextStep = nextStepIndex >= 0
@@ -193,6 +199,19 @@ function ProjectCard({
           />
         </div>
       ) : null}
+      {project.reference_images.length ? (
+        <div className="flex gap-2 overflow-x-auto border-b border-zinc-100 px-4 py-3">
+          {project.reference_images.map((image, index) => (
+            <img
+              key={`${image}-${index}`}
+              src={image}
+              alt={`${project.title} inspiration ${index + 1}`}
+              loading="lazy"
+              className="size-14 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 object-contain"
+            />
+          ))}
+        </div>
+      ) : null}
       <div className="space-y-3.5 p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -210,6 +229,21 @@ function ProjectCard({
             </span>
           ) : null}
         </div>
+        {project.status === "active" ? (
+          <button
+            type="button"
+            onClick={onToggleCurrents}
+            disabled={busy}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-medium transition disabled:opacity-50 ${
+              project.is_featured_in_currents
+                ? "border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+            }`}
+          >
+            <Sparkles className="size-3" aria-hidden />
+            {project.is_featured_in_currents ? "Featured in Currents" : "Feature in Currents"}
+          </button>
+        ) : null}
 
         {stepText ? (
           <div className="flex items-start gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
@@ -245,6 +279,24 @@ function ProjectCard({
           <p className="line-clamp-2 text-[11px] leading-relaxed text-zinc-500">
             <span className="font-medium text-zinc-600">Supplies:</span> {project.supplies_needed}
           </p>
+        ) : null}
+        {linkedInventoryItems.length ? (
+          <div className="space-y-1.5">
+            <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Linked supplies</p>
+            <div className="flex flex-wrap gap-1.5">
+              {linkedInventoryItems.map(({ item, collectionTitle }) => (
+                <span key={item.id} title={`${collectionTitle} · ${item.status === "owned" ? "Owned" : "Wishlist"}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1 pr-2 text-[10px] text-zinc-700">
+                  {item.image_url ? (
+                    <img src={item.image_url} alt="" className="size-5 shrink-0 rounded-full object-cover" />
+                  ) : null}
+                  <span className="max-w-32 truncate">{item.name}</span>
+                  <span className={`rounded-full px-1.5 py-0.5 text-[8px] font-medium ${item.status === "owned" ? "bg-zinc-200 text-zinc-700" : "bg-amber-100 text-amber-800"}`}>
+                    {item.status === "owned" ? "Owned" : "Wishlist"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
         ) : null}
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-3">
@@ -322,6 +374,19 @@ function FinishedCard({
             <Trash2 className="size-3.5" aria-hidden />
           </button>
         </div>
+        {project.reference_images.length ? (
+          <div className="flex gap-2 overflow-x-auto">
+            {project.reference_images.map((image, index) => (
+              <img
+                key={`${image}-${index}`}
+                src={image}
+                alt={`${project.title} inspiration ${index + 1}`}
+                loading="lazy"
+                className="size-14 shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 object-contain"
+              />
+            ))}
+          </div>
+        ) : null}
         <TutorialLinks project={project} />
         <div className="rounded-xl border border-zinc-200 bg-zinc-50/80 p-3.5">
           <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-zinc-500">Reflection & Tips for Next Time</p>
@@ -341,11 +406,17 @@ function FinishedCard({
 
 export function WipBenchDashboard({
   initialProjects,
+  initialInventoryCollections,
+  initialInventoryItems,
 }: {
   initialProjects: WipProject[];
+  initialInventoryCollections: InventoryCollection[];
+  initialInventoryItems: InventoryItem[];
 }) {
   const supabase = useMemo(() => createBrowserClientInstance(), []);
   const [projects, setProjects] = useState(initialProjects);
+  const [inventoryCollections] = useState(initialInventoryCollections);
+  const [inventoryItems, setInventoryItems] = useState(initialInventoryItems);
   const savedCategories = useSyncExternalStore(
     subscribeToCustomCategories,
     getCustomCategoriesSnapshot,
@@ -376,7 +447,7 @@ export function WipBenchDashboard({
   const categories = useMemo(
     () =>
       uniqueCategories([
-        ...STARTER_CATEGORIES,
+        ...WIP_STARTER_CATEGORIES,
         ...projects.map((project) => project.category),
         ...customCategories,
       ]),
@@ -437,7 +508,7 @@ export function WipBenchDashboard({
     setCategoryFilter(category);
   }
 
-  async function saveProject(input: WipProjectInput, imageFile: File | null) {
+  async function saveProject(input: WipProjectInput, imageFile: File | null, referenceFiles: File[]) {
     setBusyId("save");
     try {
       let imageUrl = input.image_url;
@@ -449,16 +520,76 @@ export function WipBenchDashboard({
         if (uploaded.error) throw uploaded.error;
         imageUrl = uploaded.data.imageUrl;
       }
+      let referenceImages = input.reference_images;
+      if (referenceFiles.length) {
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError) throw authError;
+        if (!authData.user) throw new Error("Please sign in again to upload project references.");
+        const uploads = await Promise.all(
+          referenceFiles.map((file) =>
+            uploadWipBenchImage(supabase, authData.user.id, file),
+          ),
+        );
+        const failed = uploads.find((upload) => upload.error);
+        if (failed?.error) throw failed.error;
+        referenceImages = [
+          ...referenceImages,
+          ...uploads.flatMap((upload) => upload.data ? [upload.data.imageUrl] : []),
+        ];
+      }
       const result = await saveWipProject(
         supabase,
-        { ...input, image_url: imageUrl },
+        {
+          ...input,
+          image_url: imageUrl,
+          reference_images: referenceImages,
+          is_featured_in_currents:
+            Boolean(editing?.is_featured_in_currents) &&
+            input.is_featured_in_currents &&
+            input.status === "active",
+        },
         editing?.id,
       );
       if (result.error) throw result.error;
       if (!result.data) throw new Error("Project was not returned after saving.");
+      const savedProjectBeforeFeature = result.data;
+      setProjects((current) => [
+        savedProjectBeforeFeature,
+        ...current
+          .filter((project) => project.id !== savedProjectBeforeFeature.id)
+          .map((project) =>
+            savedProjectBeforeFeature.is_featured_in_currents
+              ? { ...project, is_featured_in_currents: false }
+              : project,
+          ),
+      ]);
+      let savedProject = savedProjectBeforeFeature;
+      if (
+        input.is_featured_in_currents &&
+        input.status === "active" &&
+        !savedProject.is_featured_in_currents
+      ) {
+        const featured = await setWipProjectFeaturedInCurrents(
+          supabase,
+          savedProject.id,
+          true,
+        );
+        if (featured.error || !featured.data) {
+          showNotice(`Project saved, but could not feature it in Currents: ${formatSupabaseError(featured.error)}`);
+          setEditing(undefined);
+          return;
+        }
+        const featuredProject = featured.data;
+        savedProject = featuredProject;
+        setProjects((current) => current.map((project) =>
+          project.id === featuredProject.id
+            ? featuredProject
+            : { ...project, is_featured_in_currents: false },
+        ));
+      }
       setProjects((current) => {
-        const next = current.filter((project) => project.id !== result.data.id);
-        return [result.data, ...next];
+        const next = current.filter((project) => project.id !== savedProject.id);
+        return [savedProject, ...next];
       });
       setEditing(undefined);
       showNotice(editing ? "Project updated." : "Project saved.");
@@ -467,6 +598,35 @@ export function WipBenchDashboard({
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function toggleCurrentsFeature(project: WipProject) {
+    setBusyId(project.id);
+    const result = await setWipProjectFeaturedInCurrents(
+      supabase,
+      project.id,
+      !project.is_featured_in_currents,
+    );
+    if (result.error || !result.data) {
+      showNotice(`Could not update Currents feature: ${formatSupabaseError(result.error)}`);
+    } else {
+      setProjects((current) => current.map((entry) => ({
+        ...entry,
+        is_featured_in_currents:
+          entry.id === result.data!.id && result.data!.is_featured_in_currents,
+      })));
+      showNotice(result.data.is_featured_in_currents ? "Featured in Currents." : "Removed from Currents.");
+    }
+    setBusyId(null);
+  }
+
+  async function addInventoryItem(input: InventoryItemInput) {
+    const result = await saveInventoryItem(supabase, input);
+    if (result.error || !result.data) {
+      throw new Error(formatSupabaseError(result.error ?? "Inventory item was not returned."));
+    }
+    setInventoryItems((current) => [...current, result.data!]);
+    return result.data;
   }
 
   async function changeStatus(project: WipProject, status: WipProjectStatus) {
@@ -510,6 +670,9 @@ export function WipBenchDashboard({
           notes: project.notes,
           reflection_notes: project.reflection_notes,
           image_url: project.image_url,
+          reference_images: project.reference_images,
+          linked_inventory_ids: project.linked_inventory_ids,
+          is_featured_in_currents: project.is_featured_in_currents,
           finished_at: project.finished_at,
         },
         project.id,
@@ -711,6 +874,17 @@ export function WipBenchDashboard({
                 onSetStatus={(status) => void changeStatus(project, status)}
                 onToggleNextStep={() => void toggleNextStep(project)}
                 onAddToWeekly={() => void addProjectStepToWeekly(project)}
+                linkedInventoryItems={project.linked_inventory_ids.flatMap((id) => {
+                  const item = inventoryItems.find((entry) => entry.id === id);
+                  if (!item) return [];
+                  return [{
+                    item,
+                    collectionTitle:
+                      inventoryCollections.find((entry) => entry.id === item.collection_id)?.title ??
+                      "Inventory",
+                  }];
+                })}
+                onToggleCurrents={() => void toggleCurrentsFeature(project)}
               />
             ))}
           </div>
@@ -784,7 +958,10 @@ export function WipBenchDashboard({
           project={editing}
           preselectedStatus={initialStatus}
           categories={categories}
+          inventoryCollections={inventoryCollections}
+          inventoryItems={inventoryItems}
           onAddCategory={addCategory}
+          onAddInventoryItem={addInventoryItem}
           onClose={() => setEditing(undefined)}
           onSave={saveProject}
         />

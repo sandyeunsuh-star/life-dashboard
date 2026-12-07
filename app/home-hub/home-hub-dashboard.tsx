@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
+  BookOpen,
   Check,
   Disc3,
   ExternalLink,
@@ -707,6 +708,29 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
                   A new month, a fresh page. Add a Currents entry when you&apos;re ready.
                 </p>
               )}
+              {initial.featuredCraftWip ? (
+                <div className="mt-3 flex gap-3 rounded-xl border border-stone-200/70 bg-[#FAF9F6] p-3">
+                  {initial.featuredCraftWip.image_url ? (
+                    <img
+                      src={initial.featuredCraftWip.image_url}
+                      alt=""
+                      loading="lazy"
+                      className="size-14 shrink-0 rounded-lg object-cover"
+                    />
+                  ) : null}
+                  <div className="min-w-0">
+                    <p className="font-mono text-[8px] tracking-wide text-stone-400 uppercase">Current craft WIP</p>
+                    <p className="mt-0.5 truncate font-serif text-sm text-zinc-900">{initial.featuredCraftWip.title}</p>
+                    <p className="text-[9px] text-stone-500">{initial.featuredCraftWip.category}</p>
+                    {initial.featuredCraftWip.next_step || initial.featuredCraftWip.notes ? (
+                      <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-stone-600">
+                        {initial.featuredCraftWip.next_step || initial.featuredCraftWip.notes}
+                      </p>
+                    ) : null}
+                    <Link href="/wip-bench" className="mt-1 inline-flex text-[9px] font-medium text-amber-800 hover:text-amber-950">Open in WIP Bench →</Link>
+                  </div>
+                </div>
+              ) : null}
             </section>
           </div>
 
@@ -758,6 +782,39 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
                 >
                   Add a record to start listening
                   <ArrowUpRight className="size-3.5" aria-hidden />
+                </Link>
+              )}
+            </section>
+
+            <section className={cardClass} aria-label="Currently reading books">
+              <CardHeading
+                eyebrow="Reading Library"
+                title="Currently Reading"
+                icon={<BookOpen className="size-4" aria-hidden />}
+                href="/library"
+                linkText="Reading Library"
+              />
+              {initial.currentlyReading.length ? (
+                <div className="space-y-2">
+                  {initial.currentlyReading.map((book) => (
+                    <div key={book.id} className="flex items-center gap-3 rounded-xl bg-[#FAF9F6] p-2.5">
+                      {book.cover_url ? (
+                        <img src={book.cover_url} alt="" loading="lazy" className="h-14 w-10 shrink-0 rounded-r-sm border-l-2 border-stone-800/20 object-cover shadow-sm" />
+                      ) : (
+                        <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded-r-sm border-l-2 border-stone-800/20 bg-gradient-to-br from-amber-100 to-stone-200 text-stone-500">
+                          <BookOpen className="size-4" aria-hidden />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="line-clamp-2 font-serif text-sm leading-tight text-zinc-900">{book.title}</p>
+                        {book.author ? <p className="mt-0.5 truncate text-[10px] text-stone-600">{book.author}</p> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <Link href="/library" className="block rounded-xl bg-[#FAF9F6] px-3 py-4 text-center text-xs text-stone-500 hover:bg-amber-50">
+                  Choose a book for your current read.
                 </Link>
               )}
             </section>

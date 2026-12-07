@@ -156,7 +156,7 @@ export function WeeklyDashboard({
     weekIndex >= 0 ? weekIndex < weekStarts.length - 1 : weekStarts.length > 0;
 
   function goToWeek(weekStart: string) {
-    router.push(weekStart === weekStarts[0] ? "/" : `/?week=${weekStart}`);
+    router.push(`/weekly?week=${weekStart}`);
   }
 
   function goNewer() {
@@ -520,7 +520,7 @@ export function WeeklyDashboard({
                     if (error && error.code !== "week_exists") throw error;
                     setNextWeekOpen(false);
                     if (data) {
-                      router.push(`/?week=${data.week_start}`);
+                      router.push(`/weekly?week=${data.week_start}`);
                       router.refresh();
                     }
                   } finally {

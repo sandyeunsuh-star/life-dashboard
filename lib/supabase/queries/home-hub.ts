@@ -12,6 +12,8 @@ import {
 import { todayLocalDateIso } from "@/lib/tidy/backdate-dates";
 import { listDigitalPapersForCurrents } from "@/lib/supabase/queries/currents-papers";
 import { listCurrentsEntries } from "@/lib/supabase/queries/currents";
+import { getFeaturedWipProject } from "@/lib/supabase/queries/wip-bench";
+import { fetchLibrarySnapshot } from "@/lib/supabase/queries/library";
 import { listGratitudeEntries } from "@/lib/supabase/queries/gratitude";
 import { listKnittingPatterns } from "@/lib/supabase/queries/knitting-patterns";
 import { fetchTidyGoalProgress } from "@/lib/supabase/queries/tidy-goals";
@@ -22,6 +24,8 @@ import { resolveKnittingCoverUrl } from "@/lib/supabase/storage/pattern-covers";
 import { requireAuthUser } from "@/lib/supabase/require-auth-user";
 import type { CurrentsDigitalPaper } from "@/lib/supabase/types/currents-paper";
 import type { CurrentsEntryRow } from "@/lib/supabase/types/currents";
+import type { WipProject } from "@/lib/supabase/types/wip-bench";
+import type { LibraryBook } from "@/lib/supabase/types/library";
 import type { GratitudeMemoryPick } from "@/lib/supabase/types/gratitude";
 import type { KnittingPatternRow } from "@/lib/supabase/types/knitting-pattern";
 import type { ShipmentRow } from "@/lib/supabase/types/shipment";
@@ -58,6 +62,11 @@ export type HomeHubKnittingPattern = Pick<
   cover_url: string | null;
 };
 
+export type HomeHubReadingBook = Pick<
+  LibraryBook,
+  "id" | "title" | "author" | "cover_url"
+>;
+
 export type HomeHubSnapshot = {
   todayDate: string;
   currentPeriod: string;
@@ -67,6 +76,8 @@ export type HomeHubSnapshot = {
   tidyProgress: TidyGoalProgress;
   shipments: ShipmentRow[];
   currentsEntries: CurrentsEntryRow[];
+  featuredCraftWip: WipProject | null;
+  currentlyReading: HomeHubReadingBook[];
   spinningRecord: HomeHubVinyl | null;
   ownedRecords: HomeHubVinyl[];
   diffuserBlend: HomeHubBlend | null;
@@ -135,6 +146,8 @@ export async function fetchHomeHubSnapshot(
     vinylResult,
     ownedVinylResult,
     blendsResult,
+    featuredWipResult,
+    libraryResult,
   ] = await Promise.all([
     getOrCreateUserSettings(supabase),
     ensureWeekPlanForWeekStart(supabase, weekStart),
@@ -162,6 +175,8 @@ export async function fetchHomeHubSnapshot(
       .select("id, title, recipe, is_active_diffuser, updated_at")
       .eq("user_id", user.id)
       .order("updated_at", { ascending: false }),
+    getFeaturedWipProject(supabase),
+    fetchLibrarySnapshot(supabase),
   ]);
 
   if (settingsResult.error) return { data: null, error: settingsResult.error };
@@ -175,6 +190,8 @@ export async function fetchHomeHubSnapshot(
   if (vinylResult.error) return { data: null, error: vinylResult.error };
   if (ownedVinylResult.error) return { data: null, error: ownedVinylResult.error };
   if (blendsResult.error) return { data: null, error: blendsResult.error };
+  if (featuredWipResult.error) return { data: null, error: featuredWipResult.error };
+  if (libraryResult.error) return { data: null, error: libraryResult.error };
 
   if (!settingsResult.data || !planResult.data || !tidyResult.data) {
     return {
@@ -233,6 +250,15 @@ export async function fetchHomeHubSnapshot(
       currentsEntries: (currentsResult.data ?? []).filter(
         (entry) => entry.period_ym === currentPeriod,
       ),
+      featuredCraftWip: featuredWipResult.data,
+      currentlyReading: (libraryResult.data?.books ?? [])
+        .filter((book) => book.status === "reading")
+        .map(({ id, title, author, cover_url }) => ({
+          id,
+          title,
+          author,
+          cover_url,
+        })),
       spinningRecord: vinylResult.data
         ? {
             id: vinylResult.data.id as string,
