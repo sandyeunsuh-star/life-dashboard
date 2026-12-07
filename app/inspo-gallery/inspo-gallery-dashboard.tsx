@@ -18,6 +18,7 @@ import {
   createInspoItems,
   deleteInspoItems,
   deleteInspoItem,
+  findExistingInspoHashes,
   promoteInspoItemsToWip,
   updateInspoItem,
   updateInspoItemsArchive,
@@ -25,6 +26,7 @@ import {
 } from "@/lib/supabase/queries/inspo-gallery";
 import {
   deleteInspoGalleryImage,
+  computeFileSha256,
   MAX_INSPO_UPLOADS,
   uploadInspoGalleryImages,
 } from "@/lib/supabase/storage/inspo-gallery";
@@ -510,14 +512,64 @@ export function InspoGalleryDashboard({
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!authData.user) throw new Error("Please sign in again to upload screenshots.");
-      const uploaded = await uploadInspoGalleryImages(supabase, authData.user.id, files);
+      const hashedFiles = await Promise.all(
+        files.map(async (file) => ({
+          file,
+          contentHash: await computeFileSha256(file),
+        })),
+      );
+      if (
+        hashedFiles.some(
+          ({ file }) =>
+            !file.type.startsWith("image/") &&
+            !/\.(heic|heif)$/i.test(file.name),
+        )
+      ) {
+        throw new Error("Every selected file must be an image.");
+      }
+
+      const batchHashes = new Set<string>();
+      const uniqueFiles = hashedFiles.filter(({ contentHash }) => {
+        if (batchHashes.has(contentHash)) return false;
+        batchHashes.add(contentHash);
+        return true;
+      });
+      const existingHashes = await findExistingInspoHashes(
+        supabase,
+        uniqueFiles.map(({ contentHash }) => contentHash),
+      );
+      const newFiles = uniqueFiles.filter(
+        ({ contentHash }) => !existingHashes.has(contentHash),
+      );
+      const repeatedInBatchCount = files.length - uniqueFiles.length;
+      const existingCount = uniqueFiles.length - newFiles.length;
+
+      if (!newFiles.length) {
+        if (existingCount === files.length) {
+          showNotice(`All ${files.length} screenshot${files.length === 1 ? "" : "s"} ${files.length === 1 ? "is" : "are"} already in your Inspo Gallery.`);
+        } else {
+          const duplicateDetails = [
+            existingCount ? `${existingCount} already in your gallery` : "",
+            repeatedInBatchCount ? `${repeatedInBatchCount} repeated in this batch` : "",
+          ].filter(Boolean).join(", ");
+          showNotice(`All ${files.length} screenshots were duplicates (${duplicateDetails}).`);
+        }
+        return;
+      }
+
+      const uploaded = await uploadInspoGalleryImages(
+        supabase,
+        authData.user.id,
+        newFiles.map(({ file }) => file),
+      );
       const batchTagList = parseTags(batchTags);
       const result = await createInspoItems(
         supabase,
         uploaded.map((image, index) => ({
-          title: filenameTitle(files[index].name),
+          title: filenameTitle(newFiles[index].file.name),
           image_url: image.imageUrl,
           image_path: image.imagePath,
+          content_hash: newFiles[index].contentHash,
           tags: batchTagList,
           notes: null,
           source_url: null,
@@ -533,7 +585,16 @@ export function InspoGalleryDashboard({
       setItems((current) => [...result.data!, ...current]);
       setTab("active");
       setSelectedIds([]);
-      showNotice(`${result.data.length} screenshot${result.data.length === 1 ? "" : "s"} added.`);
+      const skippedCount = files.length - newFiles.length;
+      if (!skippedCount) {
+        showNotice(`${result.data.length} screenshot${result.data.length === 1 ? "" : "s"} added.`);
+      } else {
+        const duplicateDetails = [
+          existingCount ? `${existingCount} already in your gallery` : "",
+          repeatedInBatchCount ? `${repeatedInBatchCount} repeated in this batch` : "",
+        ].filter(Boolean).join(", ");
+        showNotice(`Uploaded ${result.data.length} screenshot${result.data.length === 1 ? "" : "s"} (skipped ${skippedCount} duplicate${skippedCount === 1 ? "" : "s"}: ${duplicateDetails}).`);
+      }
     } catch (error) {
       showNotice(`Could not upload screenshots: ${formatSupabaseError(error)}`);
     } finally {

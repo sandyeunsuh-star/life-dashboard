@@ -4,6 +4,7 @@ export type InspoItem = {
   title: string;
   image_url: string;
   image_path: string;
+  content_hash: string | null;
   tags: string[];
   notes: string | null;
   source_url: string | null;
@@ -15,5 +16,5 @@ export type InspoItem = {
 
 export type InspoItemInput = Pick<
   InspoItem,
-  "title" | "image_url" | "image_path" | "tags" | "notes" | "source_url"
+  "title" | "image_url" | "image_path" | "content_hash" | "tags" | "notes" | "source_url"
 >;

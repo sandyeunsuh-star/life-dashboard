@@ -5,7 +5,7 @@ import { requireAuthUser } from "@/lib/supabase/require-auth-user";
 import type { InspoItem, InspoItemInput } from "@/lib/supabase/types/inspo-gallery";
 
 const SELECT =
-  "id, user_id, title, image_url, image_path, tags, notes, source_url, is_archived, promoted_wip_id, created_at, updated_at";
+  "id, user_id, title, image_url, image_path, content_hash, tags, notes, source_url, is_archived, promoted_wip_id, created_at, updated_at";
 
 function authError(error: Error | null): PostgrestError | null {
   return error
@@ -35,6 +35,7 @@ function normalizeInspoItem(row: Record<string, unknown>): InspoItem {
     title: String(row.title ?? ""),
     image_url: String(row.image_url ?? ""),
     image_path: String(row.image_path ?? ""),
+    content_hash: typeof row.content_hash === "string" ? row.content_hash : null,
     tags: stringList(row.tags),
     notes: typeof row.notes === "string" ? row.notes : null,
     source_url: typeof row.source_url === "string" ? row.source_url : null,
@@ -51,6 +52,7 @@ function normalizeInput(input: InspoItemInput): InspoItemInput {
     title: input.title.trim(),
     image_url: input.image_url.trim(),
     image_path: input.image_path.trim(),
+    content_hash: input.content_hash?.trim().toLowerCase() || null,
     tags: stringList(input.tags),
     notes: input.notes?.trim() || null,
     source_url: input.source_url?.trim() || null,
@@ -111,6 +113,36 @@ export async function createInspoItems(
     ),
     error: null,
   };
+}
+
+export async function findExistingInspoHashes(
+  supabase: SupabaseClient,
+  hashes: string[],
+): Promise<Set<string>> {
+  if (!hashes.length) return new Set();
+
+  const { user, error: userError } = await requireAuthUser(supabase);
+  if (userError || !user) {
+    const error = userError ?? new Error("Authentication required.");
+    const normalizedError = authError(error);
+    if (normalizedError) logSupabaseError("findExistingInspoHashes", normalizedError);
+    throw error;
+  }
+
+  const { data, error } = await supabase
+    .from("inspo_items")
+    .select("content_hash")
+    .eq("user_id", user.id)
+    .in("content_hash", [...new Set(hashes)]);
+  if (error) {
+    logSupabaseError("findExistingInspoHashes", error);
+    throw error;
+  }
+  return new Set(
+    (data ?? []).flatMap((row) =>
+      typeof row.content_hash === "string" ? [row.content_hash] : [],
+    ),
+  );
 }
 
 export async function updateInspoItem(

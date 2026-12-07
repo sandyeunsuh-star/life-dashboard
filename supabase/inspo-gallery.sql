@@ -7,6 +7,7 @@ create table if not exists public.inspo_items (
   title text not null check (length(btrim(title)) > 0),
   image_url text not null,
   image_path text not null,
+  content_hash text,
   tags text[] not null default '{}',
   notes text,
   source_url text,
@@ -16,8 +17,13 @@ create table if not exists public.inspo_items (
   updated_at timestamptz not null default now()
 );
 
+alter table public.inspo_items
+  add column if not exists content_hash text;
+
 create index if not exists inspo_items_user_created_idx
   on public.inspo_items (user_id, created_at desc);
+create index if not exists inspo_items_user_content_hash_idx
+  on public.inspo_items (user_id, content_hash);
 create index if not exists inspo_items_user_archived_idx
   on public.inspo_items (user_id, is_archived, created_at desc);
 create index if not exists inspo_items_tags_idx

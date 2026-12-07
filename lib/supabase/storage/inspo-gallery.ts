@@ -4,6 +4,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const INSPO_GALLERY_IMAGES_BUCKET = "inspo-gallery-images";
 export const MAX_INSPO_UPLOADS = 20;
 
+export async function computeFileSha256(file: File | Blob): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 export async function compressInspoImage(file: File): Promise<File> {
   const isHeic =
     /heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
