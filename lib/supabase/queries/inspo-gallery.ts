@@ -161,6 +161,26 @@ export async function updateInspoItemsArchive(
   return { error: null };
 }
 
+export async function updateInspoItemsTags(
+  supabase: SupabaseClient,
+  ids: string[],
+  addTags: string[] = [],
+  removeTags: string[] = [],
+) {
+  const { user, error: userError } = await requireAuthUser(supabase);
+  if (userError || !user) return { error: authError(userError) };
+  if (!ids.length || (!addTags.length && !removeTags.length)) {
+    return { error: null };
+  }
+  const { error } = await supabase.rpc("update_inspo_item_tags", {
+    p_inspo_ids: [...new Set(ids)],
+    p_add_tags: stringList(addTags),
+    p_remove_tags: stringList(removeTags),
+  });
+  if (error) return report("updateInspoItemsTags", error);
+  return { error: null };
+}
+
 export async function deleteInspoItem(supabase: SupabaseClient, id: string) {
   const { user, error: userError } = await requireAuthUser(supabase);
   if (userError || !user) return { error: authError(userError) };
@@ -170,6 +190,19 @@ export async function deleteInspoItem(supabase: SupabaseClient, id: string) {
     .eq("id", id)
     .eq("user_id", user.id);
   if (error) return report("deleteInspoItem", error);
+  return { error: null };
+}
+
+export async function deleteInspoItems(supabase: SupabaseClient, ids: string[]) {
+  const { user, error: userError } = await requireAuthUser(supabase);
+  if (userError || !user) return { error: authError(userError) };
+  if (!ids.length) return { error: null };
+  const { error } = await supabase
+    .from("inspo_items")
+    .delete()
+    .in("id", [...new Set(ids)])
+    .eq("user_id", user.id);
+  if (error) return report("deleteInspoItems", error);
   return { error: null };
 }
 

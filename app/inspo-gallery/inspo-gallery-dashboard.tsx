@@ -16,10 +16,12 @@ import { useMemo, useRef, useState, useEffect, useSyncExternalStore } from "reac
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import {
   createInspoItems,
+  deleteInspoItems,
   deleteInspoItem,
   promoteInspoItemsToWip,
   updateInspoItem,
   updateInspoItemsArchive,
+  updateInspoItemsTags,
 } from "@/lib/supabase/queries/inspo-gallery";
 import {
   deleteInspoGalleryImage,
@@ -32,20 +34,38 @@ import {
   type WipProject,
 } from "@/lib/supabase/types/wip-bench";
 import { formatSupabaseError } from "@/lib/supabase/errors";
+import { ItemGridDensityToggle } from "@/lib/ui/item-grid-density-toggle";
+import type { ItemGridDensity } from "@/lib/ui/item-grid-density";
 
 type GalleryTab = "active" | "untagged" | "archived";
 const CUSTOM_TAGS_KEY = "inspo_gallery_custom_tags";
 const CUSTOM_CATEGORIES_KEY = "wip_bench_custom_categories";
+const THUMB_SIZE_KEY = "inspo_gallery_thumb_size";
+let fallbackThumbSize: ItemGridDensity = "default";
 
 function subscribeToGallerySettings(onChange: () => void) {
   window.addEventListener("storage", onChange);
   window.addEventListener("inspo-gallery-settings", onChange);
+  window.addEventListener("inspo-gallery-thumb-size", onChange);
   window.addEventListener("wip-bench-categories", onChange);
   return () => {
     window.removeEventListener("storage", onChange);
     window.removeEventListener("inspo-gallery-settings", onChange);
+    window.removeEventListener("inspo-gallery-thumb-size", onChange);
     window.removeEventListener("wip-bench-categories", onChange);
   };
+}
+
+function getSavedThumbSize(): ItemGridDensity {
+  try {
+    const saved = localStorage.getItem(THUMB_SIZE_KEY);
+    return saved === "compact" || saved === "default" || saved === "large"
+      ? saved
+      : fallbackThumbSize;
+  } catch (error) {
+    console.error("[inspo-gallery] could not read thumbnail size:", error);
+    return fallbackThumbSize;
+  }
 }
 
 function getSavedTags() {
@@ -96,9 +116,9 @@ function filenameTitle(filename: string) {
   return filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Inspiration";
 }
 
-function TagPill({ children }: { children: string }) {
+function TagPill({ children, compact = false }: { children: string; compact?: boolean }) {
   return (
-    <span className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[10px] font-medium text-zinc-600">
+    <span className={`rounded-full border border-zinc-200 bg-zinc-50 font-medium text-zinc-600 ${compact ? "px-1.5 py-0.5 text-[9px]" : "px-2.5 py-1 text-[10px]"}`}>
       {children}
     </span>
   );
@@ -283,6 +303,7 @@ export function InspoGalleryDashboard({
 }) {
   const supabase = useMemo(() => createBrowserClientInstance(), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastSelectedIndex = useRef<number | null>(null);
   const [items, setItems] = useState(initialItems);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [tab, setTab] = useState<GalleryTab>("active");
@@ -292,12 +313,22 @@ export function InspoGalleryDashboard({
   const [unsavedCategories, setUnsavedCategories] = useState<string[]>([]);
   const savedTags = useSyncExternalStore(subscribeToGallerySettings, getSavedTags, () => "[]");
   const savedCategories = useSyncExternalStore(subscribeToGallerySettings, getSavedCategories, () => "[]");
+  const thumbSize: ItemGridDensity = useSyncExternalStore(
+    subscribeToGallerySettings,
+    getSavedThumbSize,
+    (): ItemGridDensity => "default",
+  );
   const customTags = useMemo(() => unique([...parseSavedList(savedTags, "tags"), ...unsavedTags]), [savedTags, unsavedTags]);
   const customCategories = useMemo(() => unique([...parseSavedList(savedCategories, "WIP categories"), ...unsavedCategories]), [savedCategories, unsavedCategories]);
   const [newTag, setNewTag] = useState("");
   const [addingTag, setAddingTag] = useState(false);
   const [batchTags, setBatchTags] = useState("");
   const [editing, setEditing] = useState<InspoItem | null>(null);
+  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [lightboxTagDraft, setLightboxTagDraft] = useState("");
+  const [applyTagChoice, setApplyTagChoice] = useState("");
+  const [applyTagDraft, setApplyTagDraft] = useState("");
+  const [removeTagChoice, setRemoveTagChoice] = useState("");
   const [promoting, setPromoting] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -339,6 +370,16 @@ export function InspoGalleryDashboard({
     }),
     [items, selectedIds],
   );
+  const sharedSelectedTags = useMemo(() => {
+    const [first, ...rest] = selectedItems;
+    return first
+      ? first.tags.filter((tag) =>
+          rest.every((item) =>
+            item.tags.some((itemTag) => itemTag.toLocaleLowerCase() === tag.toLocaleLowerCase()),
+          ),
+        )
+      : [];
+  }, [selectedItems]);
   const visibleItems = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return items.filter((item) => {
@@ -350,10 +391,85 @@ export function InspoGalleryDashboard({
       return tabMatches && tagMatches && searchMatches;
     });
   }, [items, tab, activeTag, search]);
+  const lightboxIndex = visibleItems.findIndex((item) => item.id === lightboxId);
+  const lightboxItem = lightboxId
+    ? items.find((item) => item.id === lightboxId) ?? null
+    : null;
+  const allVisibleSelected =
+    visibleItems.length > 0 && visibleItems.every((item) => selectedIds.includes(item.id));
+  const selectedRemoveTag = sharedSelectedTags.some(
+    (tag) => tag.toLocaleLowerCase() === removeTagChoice.toLocaleLowerCase(),
+  )
+    ? removeTagChoice
+    : sharedSelectedTags[0] ?? "";
+
+  useEffect(() => {
+    lastSelectedIndex.current = null;
+  }, [tab, activeTag, search]);
+
+  useEffect(() => {
+    function handleGalleryKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        if (promoting) setPromoting(false);
+        setSelectedIds([]);
+        lastSelectedIndex.current = null;
+        setLightboxId(null);
+        return;
+      }
+      if (!lightboxId) return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement)
+      ) {
+        return;
+      } else if (event.key === "ArrowLeft" && lightboxIndex > 0) {
+        event.preventDefault();
+        setLightboxId(visibleItems[lightboxIndex - 1].id);
+      } else if (
+        event.key === "ArrowRight" &&
+        lightboxIndex >= 0 &&
+        lightboxIndex < visibleItems.length - 1
+      ) {
+        event.preventDefault();
+        setLightboxId(visibleItems[lightboxIndex + 1].id);
+      }
+    }
+    window.addEventListener("keydown", handleGalleryKeyDown);
+    return () => window.removeEventListener("keydown", handleGalleryKeyDown);
+  }, [lightboxId, lightboxIndex, promoting, visibleItems]);
 
   function showNotice(message: string) {
     setNotice(message);
     window.setTimeout(() => setNotice(""), 4200);
+  }
+
+  function changeThumbSize(next: ItemGridDensity) {
+    try {
+      localStorage.setItem(THUMB_SIZE_KEY, next);
+    } catch (error) {
+      console.error("[inspo-gallery] could not save thumbnail size:", error);
+      fallbackThumbSize = next;
+      showNotice("Thumbnail size changed, but could not be saved in this browser.");
+    }
+    window.dispatchEvent(new Event("inspo-gallery-thumb-size"));
+  }
+
+  function addCustomTags(values: string[]) {
+    const additions = unique(values).filter(
+      (tag) => !tags.some((entry) => entry.toLocaleLowerCase() === tag.toLocaleLowerCase()),
+    );
+    if (!additions.length) return;
+    const next = unique([...customTags, ...additions]);
+    try {
+      localStorage.setItem(CUSTOM_TAGS_KEY, JSON.stringify(next));
+      window.dispatchEvent(new Event("inspo-gallery-settings"));
+    } catch (error) {
+      console.error("[inspo-gallery] could not save custom tag:", error);
+      showNotice("Tag added for now, but could not save it in this browser.");
+      setUnsavedTags((current) => unique([...current, ...additions]));
+    }
   }
 
   function addCustomTag(value: string) {
@@ -361,15 +477,7 @@ export function InspoGalleryDashboard({
     if (!tag) return null;
     const existing = tags.find((entry) => entry.toLocaleLowerCase() === tag.toLocaleLowerCase());
     if (existing) return existing;
-    const next = unique([...customTags, tag]);
-    try {
-      localStorage.setItem(CUSTOM_TAGS_KEY, JSON.stringify(next));
-      window.dispatchEvent(new Event("inspo-gallery-settings"));
-    } catch (error) {
-      console.error("[inspo-gallery] could not save custom tag:", error);
-      showNotice("Tag added for now, but could not save it in this browser.");
-      setUnsavedTags((current) => unique([...current, tag]));
-    }
+    addCustomTags([tag]);
     return tag;
   }
 
@@ -447,6 +555,84 @@ export function InspoGalleryDashboard({
     setBusy(false);
   }
 
+  async function applyTagsToSelected(tagsToApply: string[]) {
+    const additions = unique(tagsToApply);
+    if (!selectedItems.length || !additions.length) return;
+    setBusy(true);
+    const ids = selectedItems.map((item) => item.id);
+    const result = await updateInspoItemsTags(supabase, ids, additions);
+    if (result.error) {
+      showNotice(`Could not apply tags: ${formatSupabaseError(result.error)}`);
+    } else {
+      const selected = new Set(ids);
+      setItems((current) =>
+        current.map((item) =>
+          selected.has(item.id)
+            ? { ...item, tags: unique([...item.tags, ...additions]) }
+            : item,
+        ),
+      );
+      addCustomTags(additions);
+      setApplyTagChoice("");
+      setApplyTagDraft("");
+      showNotice(`Tag${additions.length === 1 ? "" : "s"} applied to ${ids.length} screenshot${ids.length === 1 ? "" : "s"}.`);
+    }
+    setBusy(false);
+  }
+
+  async function removeTagFromSelected(tag: string) {
+    if (!tag || !selectedItems.length) return;
+    setBusy(true);
+    const ids = selectedItems.map((item) => item.id);
+    const result = await updateInspoItemsTags(supabase, ids, [], [tag]);
+    if (result.error) {
+      showNotice(`Could not remove tag: ${formatSupabaseError(result.error)}`);
+    } else {
+      const selected = new Set(ids);
+      setItems((current) =>
+        current.map((item) =>
+          selected.has(item.id)
+            ? {
+                ...item,
+                tags: item.tags.filter(
+                  (itemTag) => itemTag.toLocaleLowerCase() !== tag.toLocaleLowerCase(),
+                ),
+              }
+            : item,
+        ),
+      );
+      setRemoveTagChoice("");
+      showNotice(`“${tag}” removed from ${ids.length} screenshot${ids.length === 1 ? "" : "s"}.`);
+    }
+    setBusy(false);
+  }
+
+  async function deleteSelected() {
+    if (!selectedItems.length) return;
+    if (!window.confirm(`Delete ${selectedItems.length} selected screenshot${selectedItems.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
+    setBusy(true);
+    const itemsToDelete = selectedItems;
+    const ids = itemsToDelete.map((item) => item.id);
+    const result = await deleteInspoItems(supabase, ids);
+    if (result.error) {
+      showNotice(`Could not delete selected screenshots: ${formatSupabaseError(result.error)}`);
+    } else {
+      setItems((current) => current.filter((item) => !ids.includes(item.id)));
+      setSelectedIds([]);
+      setLightboxId(null);
+      const storageResults = await Promise.all(
+        itemsToDelete.map((item) => deleteInspoGalleryImage(supabase, item.image_path)),
+      );
+      const storageError = storageResults.find((storageResult) => storageResult.error)?.error;
+      if (storageError) {
+        showNotice(`Screenshots deleted, but some stored images could not be deleted: ${formatSupabaseError(storageError)}`);
+      } else {
+        showNotice(`${ids.length} screenshot${ids.length === 1 ? "" : "s"} deleted.`);
+      }
+    }
+    setBusy(false);
+  }
+
   async function saveItem(item: InspoItem, patch: Pick<InspoItem, "title" | "tags" | "notes" | "source_url">) {
     const result = await updateInspoItem(supabase, item.id, patch);
     if (result.error || !result.data) {
@@ -456,6 +642,23 @@ export function InspoGalleryDashboard({
       setEditing(null);
       showNotice("Screenshot updated.");
     }
+  }
+
+  async function addTagsToLightbox(item: InspoItem, value: string) {
+    const additions = parseTags(value);
+    if (!additions.length) return;
+    setBusy(true);
+    const result = await updateInspoItem(supabase, item.id, {
+      tags: unique([...item.tags, ...additions]),
+    });
+    if (result.error || !result.data) {
+      showNotice(`Could not add tag: ${formatSupabaseError(result.error)}`);
+    } else {
+      setItems((current) => current.map((entry) => entry.id === item.id ? result.data! : entry));
+      addCustomTags(additions);
+      showNotice("Tag added.");
+    }
+    setBusy(false);
   }
 
   async function removeItem(item: InspoItem) {
@@ -501,10 +704,19 @@ export function InspoGalleryDashboard({
     setBusy(false);
   }
 
-  function toggleSelected(id: string) {
-    setSelectedIds((current) =>
-      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
-    );
+  function toggleSelected(id: string, index: number, shiftKey = false) {
+    const previousIndex = lastSelectedIndex.current;
+    if (shiftKey && previousIndex !== null) {
+      const start = Math.min(previousIndex, index);
+      const end = Math.max(previousIndex, index);
+      const rangeIds = visibleItems.slice(start, end + 1).map((item) => item.id);
+      setSelectedIds((current) => [...new Set([...current, ...rangeIds])]);
+    } else {
+      setSelectedIds((current) =>
+        current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+      );
+    }
+    lastSelectedIndex.current = index;
   }
 
   return (
@@ -565,38 +777,136 @@ export function InspoGalleryDashboard({
             <button type="button" onClick={() => setAddingTag(true)} className="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"><Plus className="size-3" aria-hidden /> Add tag</button>
           )}
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!visibleItems.length || allVisibleSelected}
+              onClick={() => {
+                const visibleIds = visibleItems.map((item) => item.id);
+                setSelectedIds((current) => [...new Set([...current, ...visibleIds])]);
+                lastSelectedIndex.current = null;
+              }}
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+            >
+              Select all
+            </button>
+            {selectedIds.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedIds([]);
+                  lastSelectedIndex.current = null;
+                }}
+                className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                Deselect all
+              </button>
+            ) : null}
+          </div>
+          <ItemGridDensityToggle value={thumbSize} onChange={changeThumbSize} />
+        </div>
       </section>
 
       {selectedItems.length ? (
-        <div className="fixed bottom-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 p-3 text-white shadow-xl sm:bottom-6">
-          <span className="px-1 text-xs font-medium">{selectedItems.length} selected</span>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setPromoting(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-zinc-900 hover:bg-zinc-100"><Send className="size-3.5" aria-hidden /> Send to WIP Bench ({selectedItems.length})</button>
-            <button type="button" disabled={busy} onClick={() => void archiveItems(selectedIds, tab !== "archived")} className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-600 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"><Archive className="size-3.5" aria-hidden /> {tab === "archived" ? "Unarchive Selected" : "Archive Selected"}</button>
+        <div className="fixed bottom-4 left-1/2 z-50 flex max-h-[60vh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 flex-col gap-2 overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-900 p-3 text-white shadow-xl sm:bottom-6">
+          <div className="flex items-center justify-between">
+            <span className="px-1 text-xs font-medium">{selectedItems.length} selected</span>
+            <button type="button" onClick={() => { setSelectedIds([]); lastSelectedIndex.current = null; }} className="rounded-lg px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800 hover:text-white">Deselect all</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Choose an existing tag to apply"
+              value={applyTagChoice}
+              onChange={(event) => setApplyTagChoice(event.target.value)}
+              className="max-w-40 rounded-lg border border-zinc-600 bg-zinc-800 px-2.5 py-2 text-xs text-white outline-none focus:border-zinc-400"
+            >
+              <option value="">Existing tag...</option>
+              {tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+            </select>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void applyTagsToSelected(unique([
+                  ...parseTags(applyTagDraft),
+                  ...(applyTagChoice ? [applyTagChoice] : []),
+                ]));
+              }}
+              className="flex min-w-48 flex-1 gap-1.5"
+            >
+              <input
+                value={applyTagDraft}
+                onChange={(event) => setApplyTagDraft(event.target.value)}
+                placeholder="Add or apply tag..."
+                aria-label="Add or apply tag"
+                className="min-w-0 flex-1 rounded-lg border border-zinc-600 bg-zinc-800 px-2.5 py-2 text-xs text-white outline-none placeholder:text-zinc-400 focus:border-zinc-400"
+              />
+              <button
+                type="submit"
+                disabled={busy || (!applyTagDraft.trim() && !applyTagChoice)}
+                className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 disabled:opacity-50"
+              >
+                Apply
+              </button>
+            </form>
+            {sharedSelectedTags.length ? (
+              <>
+                <select
+                  aria-label="Choose a shared tag to remove"
+                  value={selectedRemoveTag}
+                  onChange={(event) => setRemoveTagChoice(event.target.value)}
+                  className="max-w-40 rounded-lg border border-zinc-600 bg-zinc-800 px-2.5 py-2 text-xs text-white outline-none focus:border-zinc-400"
+                >
+                  {sharedSelectedTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+                </select>
+                <button type="button" disabled={busy} onClick={() => void removeTagFromSelected(selectedRemoveTag)} className="rounded-lg border border-zinc-600 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50">Remove Tag</button>
+              </>
+            ) : null}
+            <button type="button" disabled={busy} onClick={() => setPromoting(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 disabled:opacity-50"><Send className="size-3.5" aria-hidden /> Send to WIP Bench ({selectedItems.length})</button>
+            <button type="button" disabled={busy} onClick={() => void archiveItems(selectedItems.map((item) => item.id), tab !== "archived")} className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-600 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"><Archive className="size-3.5" aria-hidden /> {tab === "archived" ? "Unarchive Selected" : "Archive Selected"}</button>
+            <button type="button" disabled={busy} onClick={() => void deleteSelected()} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-900/70 px-3 py-2 text-xs font-medium text-rose-200 hover:bg-rose-950 disabled:opacity-50"><Trash2 className="size-3.5" aria-hidden /> Delete Selected</button>
           </div>
         </div>
       ) : null}
 
       <section className="mt-6" aria-label="Screenshots">
         {visibleItems.length ? (
-          <div className="columns-2 gap-4 sm:columns-3 lg:columns-4">
-            {visibleItems.map((item) => (
-              <article key={item.id} className="mb-4 inline-block w-full break-inside-avoid overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+          <div className={thumbSize === "compact"
+            ? "columns-3 gap-2.5 sm:columns-5 lg:columns-7 xl:columns-8"
+            : thumbSize === "large"
+              ? "columns-1 gap-5 sm:columns-2 lg:columns-3"
+              : "columns-2 gap-4 sm:columns-3 lg:columns-4"}>
+            {visibleItems.map((item, index) => (
+              <article key={item.id} className={`inline-block w-full break-inside-avoid overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm ${thumbSize === "compact" ? "mb-2.5" : thumbSize === "large" ? "mb-5" : "mb-4"}`}>
                 <div className="relative">
-                  <img src={item.image_url} alt={item.title} loading="lazy" className="h-auto w-full rounded-t-xl object-contain" />
+                  <button type="button" onClick={() => setLightboxId(item.id)} aria-label={`Preview ${item.title}`} className="block w-full cursor-zoom-in bg-zinc-50">
+                    <img src={item.image_url} alt={item.title} loading="lazy" className="h-auto w-full rounded-t-xl object-contain" />
+                  </button>
                   <label className="absolute left-2 top-2 inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-zinc-200 bg-white/95 shadow-sm" aria-label={`Select ${item.title}`}>
-                    <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelected(item.id)} className="size-4 accent-zinc-900" />
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(item.id)}
+                      onChange={(event) => {
+                        const nativeEvent = event.nativeEvent;
+                        toggleSelected(
+                          item.id,
+                          index,
+                          nativeEvent instanceof MouseEvent && nativeEvent.shiftKey,
+                        );
+                      }}
+                      className="size-4 accent-zinc-900"
+                    />
                   </label>
                 </div>
-                <div className="space-y-2.5 p-3">
+                <div className={`space-y-2.5 ${thumbSize === "compact" ? "p-2" : "p-3"}`}>
                   <div className="flex items-start justify-between gap-2">
-                    <h2 className="min-w-0 break-words text-xs font-semibold text-zinc-900">{item.title}</h2>
+                    <h2 className={`min-w-0 break-words font-semibold text-zinc-900 ${thumbSize === "compact" ? "text-[10px]" : "text-xs"}`}>{item.title}</h2>
                     {item.promoted_wip_id ? <a href="/wip-bench" className="shrink-0 rounded-full border border-violet-200 bg-violet-50 px-2 py-1 text-[9px] font-medium text-violet-700 hover:bg-violet-100">In WIP Bench</a> : null}
                   </div>
-                  {item.tags.length ? <div className="flex flex-wrap gap-1">{item.tags.map((tag) => <TagPill key={tag}>{tag}</TagPill>)}</div> : null}
-                  {item.notes ? <p className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-zinc-600">{item.notes}</p> : null}
-                  {item.source_url ? <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="block truncate text-[10px] text-zinc-500 underline decoration-zinc-300 underline-offset-2">{item.source_url}</a> : null}
-                  <div className="flex flex-wrap items-center gap-1 border-t border-zinc-100 pt-2">
+                  {item.tags.length ? <div className="flex flex-wrap gap-1">{item.tags.map((tag) => <TagPill key={tag} compact={thumbSize === "compact"}>{tag}</TagPill>)}</div> : null}
+                  {thumbSize !== "compact" && item.notes ? <p className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-zinc-600">{item.notes}</p> : null}
+                  {thumbSize !== "compact" && item.source_url ? <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="block truncate text-[10px] text-zinc-500 underline decoration-zinc-300 underline-offset-2">{item.source_url}</a> : null}
+                  <div className={`flex flex-wrap items-center gap-1 border-t border-zinc-100 ${thumbSize === "compact" ? "px-2 py-1.5 text-xs" : "pt-2"}`}>
                     <button type="button" onClick={() => setEditing(item)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-100"><Pencil className="size-3" aria-hidden /> Edit</button>
                     <button type="button" onClick={() => void archiveItems([item.id], !item.is_archived)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-medium text-zinc-600 hover:bg-zinc-100"><Archive className="size-3" aria-hidden /> {item.is_archived ? "Unarchive" : "Archive"}</button>
                     <button type="button" onClick={() => { setSelectedIds([item.id]); setPromoting(true); }} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2 py-1.5 text-[10px] font-medium text-white hover:bg-zinc-700">→ WIP Bench</button>
@@ -616,6 +926,103 @@ export function InspoGalleryDashboard({
         )}
       </section>
 
+      {lightboxItem ? (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-zinc-900/75 p-2 backdrop-blur-[2px] sm:p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setLightboxId(null);
+          }}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="inspo-lightbox-title" className="flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl lg:flex-row">
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-zinc-50 p-2 sm:p-5">
+              <img src={lightboxItem.image_url} alt={lightboxItem.title} className="max-h-[82vh] w-auto max-w-full object-contain" />
+            </div>
+            <aside className="flex max-h-[42vh] w-full shrink-0 flex-col overflow-y-auto border-t border-zinc-200 bg-white p-4 sm:p-5 lg:max-h-[96vh] lg:w-80 lg:border-l lg:border-t-0">
+              <header className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">Inspo Gallery</p>
+                  <h2 id="inspo-lightbox-title" className="mt-1 break-words text-base font-semibold text-zinc-900">{lightboxItem.title}</h2>
+                </div>
+                <button type="button" onClick={() => setLightboxId(null)} aria-label="Close preview" className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100"><X className="size-4" aria-hidden /></button>
+              </header>
+              {lightboxItem.notes ? <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-600">{lightboxItem.notes}</p> : null}
+              {lightboxItem.source_url ? <a href={lightboxItem.source_url} target="_blank" rel="noopener noreferrer" className="mt-3 block break-all text-xs text-zinc-500 underline decoration-zinc-300 underline-offset-2">{lightboxItem.source_url}</a> : null}
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {lightboxItem.tags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      setActiveTag(tag);
+                      setLightboxId(null);
+                    }}
+                    title={`Filter by ${tag}`}
+                    className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[10px] font-medium text-zinc-600 hover:border-zinc-400 hover:text-zinc-900"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void addTagsToLightbox(lightboxItem, lightboxTagDraft);
+                  setLightboxTagDraft("");
+                }}
+                className="mt-3 flex gap-2"
+              >
+                <input value={lightboxTagDraft} onChange={(event) => setLightboxTagDraft(event.target.value)} placeholder="+ Add tag" aria-label="Add tag to screenshot" className="min-w-0 flex-1 rounded-lg border border-zinc-200 px-2.5 py-2 text-xs outline-none placeholder:text-zinc-400 focus:border-zinc-400" />
+                <button type="submit" disabled={busy || !lightboxTagDraft.trim()} className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50">Add</button>
+              </form>
+              <div className="mt-auto pt-5">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={lightboxIndex <= 0}
+                    onClick={() => setLightboxId(visibleItems[lightboxIndex - 1]?.id ?? lightboxItem.id)}
+                    className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-[10px] text-zinc-400">{lightboxIndex >= 0 ? `${lightboxIndex + 1} / ${visibleItems.length}` : "Filtered out"}</span>
+                  <button
+                    type="button"
+                    disabled={lightboxIndex < 0 || lightboxIndex >= visibleItems.length - 1}
+                    onClick={() => setLightboxId(visibleItems[lightboxIndex + 1]?.id ?? lightboxItem.id)}
+                    className="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                  >
+                    Next →
+                  </button>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedIds([lightboxItem.id]);
+                      setPromoting(true);
+                      setLightboxId(null);
+                    }}
+                    className="flex-1 rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-700"
+                  >
+                    → WIP Bench
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setLightboxId(null);
+                      void archiveItems([lightboxItem.id], !lightboxItem.is_archived);
+                    }}
+                    className="flex-1 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    {lightboxItem.is_archived ? "Unarchive" : "Archive"}
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </section>
+        </div>
+      ) : null}
       {dragging ? <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-white/70 text-sm font-medium text-zinc-700">Drop screenshots to upload</div> : null}
       <Notice message={notice} onClose={() => setNotice("")} />
       {editing ? <ItemEditor item={editing} onClose={() => setEditing(null)} onSave={(patch) => saveItem(editing, patch)} /> : null}
