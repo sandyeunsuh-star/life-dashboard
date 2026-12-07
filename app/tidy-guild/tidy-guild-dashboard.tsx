@@ -436,7 +436,9 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
   const handleClaim = useCallback(
     async (task: TidyTask) => {
       const supabase = createBrowserClientInstance();
-      const backdateClaim = logDateYmd < liveTodayDateIso;
+      const submittedAt = new Date();
+      const liveToday = todayLocalDateIso(submittedAt);
+      const backdateClaim = logDateYmd < liveToday;
       if (backdateClaim) {
         const { data, balance, error } = await logTidyQuestBackdate(supabase, {
           task,
@@ -456,13 +458,12 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
         return;
       }
 
-      const liveToday = todayLocalDateIso();
       const { data, balance, error } = await claimTidyAnytimeTask(
         supabase,
         task,
         {
           dateYmd: liveToday,
-          created_at: createdAtLocalNoonIso(liveToday),
+          created_at: submittedAt.toISOString(),
         },
       );
       if (error || !data) {
@@ -482,7 +483,6 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
     [
       bumpAnytimeClaimCount,
       bumpProgressStats,
-      liveTodayDateIso,
       logDateYmd,
       pulseBalance,
       refreshRecentWins,

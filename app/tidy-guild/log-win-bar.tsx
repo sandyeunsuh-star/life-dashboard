@@ -54,7 +54,11 @@ export function LogWinBar({
 
     setLoading(true);
     const supabase = createBrowserClientInstance();
-    const created_at = createdAtLocalNoonIso(logDateYmd);
+    const submittedAt = new Date();
+    const created_at =
+      logDateYmd === todayLocalDateIso(submittedAt)
+        ? submittedAt.toISOString()
+        : createdAtLocalNoonIso(logDateYmd);
     const { data, balance, newTask, error: winError } = await logTidyQuickWin(
       supabase,
       {
