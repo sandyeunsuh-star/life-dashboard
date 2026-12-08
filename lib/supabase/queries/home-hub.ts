@@ -14,6 +14,7 @@ import { listDigitalPapersForCurrents } from "@/lib/supabase/queries/currents-pa
 import { listCurrentsEntries } from "@/lib/supabase/queries/currents";
 import { getFeaturedWipProject } from "@/lib/supabase/queries/wip-bench";
 import { fetchLibrarySnapshot } from "@/lib/supabase/queries/library";
+import { fetchCurrentlyWatching } from "@/lib/supabase/queries/watch-list";
 import { listGratitudeEntries } from "@/lib/supabase/queries/gratitude";
 import { listKnittingPatterns } from "@/lib/supabase/queries/knitting-patterns";
 import { fetchTidyGoalProgress } from "@/lib/supabase/queries/tidy-goals";
@@ -26,6 +27,7 @@ import type { CurrentsDigitalPaper } from "@/lib/supabase/types/currents-paper";
 import type { CurrentsEntryRow } from "@/lib/supabase/types/currents";
 import type { WipProject } from "@/lib/supabase/types/wip-bench";
 import type { LibraryBook } from "@/lib/supabase/types/library";
+import type { CurrentlyWatchingWatchListItem } from "@/lib/supabase/types/watch-list";
 import type { GratitudeMemoryPick } from "@/lib/supabase/types/gratitude";
 import type { KnittingPatternRow } from "@/lib/supabase/types/knitting-pattern";
 import type { ShipmentRow } from "@/lib/supabase/types/shipment";
@@ -67,6 +69,8 @@ export type HomeHubReadingBook = Pick<
   "id" | "title" | "author" | "cover_url"
 >;
 
+export type HomeHubWatchingItem = CurrentlyWatchingWatchListItem;
+
 export type HomeHubSnapshot = {
   todayDate: string;
   currentPeriod: string;
@@ -78,6 +82,7 @@ export type HomeHubSnapshot = {
   currentsEntries: CurrentsEntryRow[];
   featuredCraftWip: WipProject | null;
   currentlyReading: HomeHubReadingBook[];
+  currentlyWatching: HomeHubWatchingItem[];
   spinningRecord: HomeHubVinyl | null;
   ownedRecords: HomeHubVinyl[];
   diffuserBlend: HomeHubBlend | null;
@@ -148,6 +153,7 @@ export async function fetchHomeHubSnapshot(
     blendsResult,
     featuredWipResult,
     libraryResult,
+    watchingResult,
   ] = await Promise.all([
     getOrCreateUserSettings(supabase),
     ensureWeekPlanForWeekStart(supabase, weekStart),
@@ -177,6 +183,7 @@ export async function fetchHomeHubSnapshot(
       .order("updated_at", { ascending: false }),
     getFeaturedWipProject(supabase),
     fetchLibrarySnapshot(supabase),
+    fetchCurrentlyWatching(supabase),
   ]);
 
   if (settingsResult.error) return { data: null, error: settingsResult.error };
@@ -192,6 +199,7 @@ export async function fetchHomeHubSnapshot(
   if (blendsResult.error) return { data: null, error: blendsResult.error };
   if (featuredWipResult.error) return { data: null, error: featuredWipResult.error };
   if (libraryResult.error) return { data: null, error: libraryResult.error };
+  if (watchingResult.error) return { data: null, error: watchingResult.error };
 
   if (!settingsResult.data || !planResult.data || !tidyResult.data) {
     return {
@@ -259,6 +267,16 @@ export async function fetchHomeHubSnapshot(
           author,
           cover_url,
         })),
+      currentlyWatching: (watchingResult.data ?? []).map(
+        ({ id, title, media_type, platform, season_episode, poster_url }) => ({
+          id,
+          title,
+          media_type,
+          platform,
+          season_episode,
+          poster_url,
+        }),
+      ),
       spinningRecord: vinylResult.data
         ? {
             id: vinylResult.data.id as string,

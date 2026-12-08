@@ -12,6 +12,7 @@ import {
   Package,
   Shuffle,
   Sparkles,
+  Tv,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -200,6 +201,16 @@ function RecordCover({
       <Disc3 className="size-8" aria-hidden />
     </div>
   );
+}
+
+function HomeWatchPoster({ src }: { src: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img
+    src={src}
+    alt=""
+    loading="lazy"
+    className="h-14 w-10 shrink-0 rounded-md object-cover shadow-sm"
+  />;
 }
 
 function TodayWeeklyTasks({
@@ -815,6 +826,51 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
               ) : (
                 <Link href="/library" className="block rounded-xl bg-[#FAF9F6] px-3 py-4 text-center text-xs text-stone-500 hover:bg-amber-50">
                   Choose a book for your current read.
+                </Link>
+              )}
+            </section>
+
+            <section className={cardClass} aria-label="Currently watching">
+              <CardHeading
+                eyebrow="Watch List"
+                title="Currently Watching"
+                icon={<Tv className="size-4" aria-hidden />}
+                href="/watch-list"
+                linkText="Watch List"
+              />
+              {initial.currentlyWatching.length ? (
+                <div className="space-y-2">
+                  {initial.currentlyWatching.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center gap-3 rounded-xl bg-[#FAF9F6] p-2.5"
+                    >
+                      {item.poster_url ? (
+                        <HomeWatchPoster src={item.poster_url} />
+                      ) : (
+                        <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded-md bg-zinc-100 text-zinc-500">
+                          <Tv className="size-4" aria-hidden />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="line-clamp-2 font-serif text-sm leading-tight text-zinc-900">
+                          {item.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-[10px] text-stone-600">
+                          {[item.platform, item.season_episode]
+                            .filter(Boolean)
+                            .join(" · ") || (item.media_type === "tv" ? "TV Show" : "Movie")}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <Link
+                  href="/watch-list"
+                  className="block rounded-xl bg-[#FAF9F6] px-3 py-4 text-center text-xs text-stone-500 hover:bg-zinc-100"
+                >
+                  Pick a show or movie to start watching.
                 </Link>
               )}
             </section>
