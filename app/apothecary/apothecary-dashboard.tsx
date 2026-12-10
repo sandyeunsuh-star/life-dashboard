@@ -25,6 +25,7 @@ import {
   deleteApothecaryOil,
   bulkDeleteApothecaryOils,
   bulkUpdateApothecaryOils,
+  emptyApothecaryDiffuser,
   importApothecaryOils,
   logApothecaryRitual,
   saveApothecaryBlend,
@@ -767,20 +768,21 @@ export function ApothecaryDashboard({
     if (!activeBlend || busyAction === "blend") return;
     setBusyAction("blend");
     setFeedback(null);
-    const result = await saveApothecaryBlend(createBrowserClientInstance(), {
-      id: activeBlend.id,
-      title: activeBlend.title,
-      recipe: activeBlend.recipe,
-      setActive: false,
-      isSavedFormula: activeBlend.is_saved_formula,
-    });
+    const result = await emptyApothecaryDiffuser(
+      createBrowserClientInstance(),
+      activeBlend.id,
+    );
     setBusyAction(null);
-    if (result.error || !result.data) {
-      showFeedback(formatSupabaseError(result.error ?? "Could not clear the diffuser."), true);
+    if (result.error) {
+      showFeedback(formatSupabaseError(result.error), true);
       return;
     }
     setBlends((current) =>
-      current.map((blend) => blend.id === result.data!.id ? result.data! : blend),
+      current.map((blend) =>
+        blend.id === activeBlend.id
+          ? { ...blend, is_active_diffuser: false }
+          : blend,
+      ),
     );
     showFeedback("The diffuser is now empty.");
   }

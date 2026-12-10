@@ -114,6 +114,28 @@ export type TidyPointWin = Pick<
   | "task_title"
 >;
 
+export type TidyWeeklyRecapLog = Pick<
+  TidyPointLog,
+  | "id"
+  | "points"
+  | "delta"
+  | "kind"
+  | "created_at"
+  | "task_title"
+  | "note"
+  | "reason"
+  | "category_id"
+  | "category_label"
+  | "icon_key"
+  | "color_token"
+> & {
+  category: {
+    category_label: string;
+    icon_key: string;
+    color_token: string;
+  } | null;
+};
+
 export type TidyGuildSnapshot = {
   tasks: TidyTask[];
   categories: TidyCategory[];

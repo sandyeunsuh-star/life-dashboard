@@ -4,6 +4,7 @@ import {
   localDateKeyFromIso,
   todayLocalDateIso,
 } from "@/lib/tidy/backdate-dates";
+import { TIDY_EARN_KINDS } from "@/lib/tidy/constants";
 import {
   startOfLocalMonth,
   startOfLocalWeek,
@@ -14,18 +15,6 @@ import { logSupabaseError } from "../errors";
 import { requireAuthUser } from "../require-auth-user";
 import type { TidyGoalsRow, TidyGoalProgress } from "../types/tidy-goals";
 import type { TidyPointLogKind } from "../types/tidy";
-
-const EARN_KINDS: TidyPointLogKind[] = [
-  "weekly_task",
-  "task_complete",
-  "anytime_claim",
-  "micro_step",
-  "vault_skip",
-  "ad_hoc_win",
-  "habit_checkin",
-  "habit_graduation",
-  "home_lab",
-];
 
 const DEFAULT_DAILY = 50;
 const DEFAULT_WEEKLY = 300;
@@ -45,7 +34,13 @@ function sumEarnedLogs(
   for (const row of rows) {
     const amt = pointLogRowAmount(row);
     if (amt <= 0) continue;
-    if (!EARN_KINDS.includes(row.kind as TidyPointLogKind)) continue;
+    if (
+      !TIDY_EARN_KINDS.includes(
+        row.kind as (typeof TIDY_EARN_KINDS)[number],
+      )
+    ) {
+      continue;
+    }
     points += amt;
     wins += 1;
   }
@@ -277,7 +272,7 @@ export async function fetchTidyPointHistoryByDay(
   for (const row of rows) {
     const amt = pointLogRowAmount(row);
     if (amt <= 0) continue;
-    if (!EARN_KINDS.includes(row.kind as TidyPointLogKind)) continue;
+    if (!TIDY_EARN_KINDS.includes(row.kind as TidyPointLogKind)) continue;
 
     const created = new Date(row.created_at as string);
     const dateKey = localDateKeyFromIso(created);

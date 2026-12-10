@@ -3,9 +3,10 @@ import { Suspense } from "react";
 
 import { TidyGuildDashboard } from "@/app/tidy-guild/tidy-guild-dashboard";
 import { formatSupabaseError } from "@/lib/supabase/errors";
-import { getMondayOfWeek, toDateString } from "@/lib/weekly/dates";
+import { toDateString } from "@/lib/weekly/dates";
 import { fetchTidyGuildSnapshot } from "@/lib/supabase/queries/tidy";
 import { createServerClientInstance } from "@/lib/supabase/server";
+import { getKstMondayDateString } from "@/lib/tidy/kst-week";
 
 export const instant = false;
 
@@ -34,7 +35,7 @@ async function TidyGuildContent() {
             recentPointWins: [],
             referenceNowIso: fallbackNow.toISOString(),
             todayDateIso: toDateString(fallbackNow),
-            weekStart: toDateString(getMondayOfWeek(fallbackNow)),
+            weekStart: getKstMondayDateString(fallbackNow),
             weeklySchedule: {},
             habits: [],
           }

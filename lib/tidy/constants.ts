@@ -20,6 +20,8 @@ import {
   Wand2,
 } from "lucide-react";
 
+import type { TidyPointLogKind } from "@/lib/supabase/types/tidy";
+
 export const TIDY_RECURRENCES = [
   { value: "anytime", label: "Anytime" },
   { value: "daily", label: "Daily" },
@@ -68,6 +70,18 @@ export function tidyRecurrenceLabel(recurrence: TidyRecurrence): string {
 export const TIDY_POINT_PRESETS = [5, 15, 30, 50] as const;
 
 export const TIDY_MICRO_STEP_DEFAULT_POINTS = 2;
+
+export const TIDY_EARN_KINDS: readonly TidyPointLogKind[] = [
+  "weekly_task",
+  "task_complete",
+  "anytime_claim",
+  "micro_step",
+  "vault_skip",
+  "ad_hoc_win",
+  "habit_checkin",
+  "habit_graduation",
+  "home_lab",
+];
 
 export const TIDY_BUNDLE_PRESETS = [
   "🎧 Audiobook / Podcast",

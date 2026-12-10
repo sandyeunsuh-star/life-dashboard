@@ -627,6 +627,27 @@ export async function saveApothecaryBlend(
   return { data: blend, diffuseLog, error: diffuseLogError };
 }
 
+export async function emptyApothecaryDiffuser(
+  supabase: SupabaseClient,
+  blendId?: string,
+) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { error: authError };
+
+  let query = supabase
+    .from("apothecary_blends")
+    .update({
+      is_active_diffuser: false,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("user_id", user.id);
+  if (blendId) query = query.eq("id", blendId);
+
+  const { error } = await query;
+  if (error) logSupabaseError("emptyApothecaryDiffuser", error);
+  return { error };
+}
+
 export async function deleteApothecaryBlend(
   supabase: SupabaseClient,
   id: string,
@@ -657,7 +678,9 @@ export async function logApothecaryRitual(
     reason: `Diffuser Ritual: ${blend.title}`,
     persist_reason: true,
     apothecary_ritual_date: entryDate,
-    created_at: createdAtLocalNoonIso(entryDate),
+    created_at: entryDate === todayLocalDateIso()
+      ? new Date().toISOString()
+      : createdAtLocalNoonIso(entryDate),
   }));
   if (result.error?.code === "23505") {
     return { awarded: false, error: null };

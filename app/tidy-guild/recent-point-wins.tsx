@@ -20,6 +20,7 @@ const KIND_LABEL: Partial<Record<TidyPointLogKind, string>> = {
   habit_checkin: "Habit",
   habit_graduation: "Habit grad",
   home_lab: "Home Lab",
+  apothecary: "Ritual",
 };
 
 function winLabel(win: TidyPointWin): string {

@@ -1,6 +1,7 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import type { TidyRecurrence, TidyRewardTier } from "@/lib/tidy/constants";
+import { getKstWeekBounds } from "@/lib/tidy/kst-week";
 import {
   allMicroStepsComplete,
   parseMicroSteps,
@@ -27,6 +28,7 @@ import type {
   TidyGuildSnapshot,
   TidyMicroStep,
   TidyPointWin,
+  TidyWeeklyRecapLog,
   TidyReward,
   TidyTask,
 } from "../types/tidy";
@@ -40,6 +42,7 @@ const RECENT_POINT_WIN_KINDS = [
   "habit_checkin",
   "habit_graduation",
   "home_lab",
+  "apothecary",
 ] as const;
 
 const TASK_SELECT =
@@ -119,9 +122,20 @@ async function fetchRecentPointWinsForUser(
       || (note && note.toLowerCase() !== "quest" ? note : "")
       || (reason && reason.toLowerCase() !== "quest" ? reason : "")
       || undefined;
+    const hasApothecaryCategory =
+      row.kind === "apothecary" && row.category_id == null;
     return {
       ...row,
       reason: fallback ?? null,
+      category_label:
+        (typeof row.category_label === "string" && row.category_label.trim()) ||
+        (hasApothecaryCategory ? "Wellness" : null),
+      icon_key:
+        (typeof row.icon_key === "string" && row.icon_key.trim()) ||
+        (hasApothecaryCategory ? "flower-2" : null),
+      color_token:
+        (typeof row.color_token === "string" && row.color_token.trim()) ||
+        (hasApothecaryCategory ? "rose" : null),
     } as unknown as TidyPointWin;
   });
 }
@@ -136,6 +150,39 @@ export async function fetchRecentPointWins(
     return [];
   }
   return fetchRecentPointWinsForUser(supabase, user.id, limit);
+}
+
+export async function fetchTidyWeeklyRecapLogs(
+  supabase: SupabaseClient,
+  weekStart: string,
+): Promise<{ data: TidyWeeklyRecapLog[] | null; error: PostgrestError | null }> {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) {
+    return {
+      data: null,
+      error: authError
+        ? ({ message: authError.message, code: authError.name } as PostgrestError)
+        : null,
+    };
+  }
+
+  const bounds = getKstWeekBounds(weekStart);
+  const result = await supabase
+    .from("tidy_point_logs")
+    .select(
+      "id, points, delta, kind, created_at, task_title, note, reason, category_id, category_label, icon_key, color_token, category:tidy_categories(category_label:label, icon_key, color_token)",
+    )
+    .eq("user_id", user.id)
+    .gte("created_at", bounds.start)
+    .lt("created_at", bounds.end)
+    .order("created_at", { ascending: true })
+    .returns<TidyWeeklyRecapLog[]>();
+
+  if (result.error) {
+    logSupabaseError("fetchTidyWeeklyRecapLogs", result.error);
+    return { data: null, error: result.error };
+  }
+  return { data: result.data ?? [], error: null };
 }
 
 async function fetchAnytimeClaimCounts(

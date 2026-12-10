@@ -13,6 +13,7 @@ import { TidyGoalProgressBars } from "@/app/tidy-guild/tidy-goal-progress-bars";
 import { HabitIncubator } from "@/app/tidy-guild/habit-incubator";
 import { HabitModal } from "@/app/tidy-guild/habit-modal";
 import { TidyGuildHistory } from "@/app/tidy-guild/tidy-guild-history";
+import { TidyWeeklyRecap } from "@/app/tidy-guild/tidy-weekly-recap";
 import { TidyQuestSections } from "@/app/tidy-guild/tidy-quest-sections";
 import { TaskModal } from "@/app/tidy-guild/task-modal";
 import { TidyCategoriesManager } from "@/app/tidy-guild/tidy-categories-manager";
@@ -46,6 +47,7 @@ import {
   todayLocalDateIso,
 } from "@/lib/tidy/backdate-dates";
 import { revalidateAfterTidyPoints } from "@/lib/tidy/revalidate-after-points";
+import { getKstMondayDateString } from "@/lib/tidy/kst-week";
 import type { DayKey } from "@/lib/weekly/constants";
 import { getMondayOfWeek, toDateString } from "@/lib/weekly/dates";
 import { buildTidyWeeklyScheduleMap } from "@/lib/weekly/tidy-schedule";
@@ -102,6 +104,7 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
   const [guildView, setGuildView] = useState<GuildView>("quests");
   const [goalProgress, setGoalProgress] =
     useState<TidyGoalProgress>(DEFAULT_GOAL_PROGRESS);
+  const [recapRefreshToken, setRecapRefreshToken] = useState(0);
   const [historyDays, setHistoryDays] = useState<TidyHistoryDay[]>([]);
   const [quickWinsOnly, setQuickWinsOnly] = useState(false);
   const [rewardTierFilter, setRewardTierFilter] =
@@ -171,6 +174,7 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
   }, []);
 
   const bumpProgressStats = useCallback(() => {
+    setRecapRefreshToken((token) => token + 1);
     void refreshGoalProgress();
     void refreshHistory();
   }, [refreshGoalProgress, refreshHistory]);
@@ -664,6 +668,15 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
       <TidyGoalProgressBars
         progress={goalProgress}
         onProgressChange={setGoalProgress}
+      />
+
+      <TidyWeeklyRecap
+        initialWeekStart={getKstMondayDateString(
+          new Date(initial.referenceNowIso),
+        )}
+        referenceNowIso={initial.referenceNowIso}
+        dailyGoal={goalProgress.daily_goal}
+        refreshToken={recapRefreshToken}
       />
 
       <div className="mb-6 flex flex-wrap gap-2">
