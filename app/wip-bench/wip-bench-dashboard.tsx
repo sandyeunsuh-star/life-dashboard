@@ -41,7 +41,11 @@ import type {
   InventoryItem,
   InventoryItemInput,
 } from "@/lib/supabase/types/inventory";
+import { craftSourceBadgeLabel } from "@/lib/wip/craft-room-sync";
 import { WIP_STARTER_CATEGORIES } from "@/lib/supabase/types/wip-bench";
+import {
+  InventoryScrapsBadge,
+} from "@/components/inventory/inventory-quantity-badges";
 import { DAY_KEYS, type DayKey, type WeeklyTask } from "@/lib/weekly/constants";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 
@@ -174,7 +178,11 @@ function ProjectCard({
   onSetStatus: (status: WipProjectStatus) => void;
   onToggleNextStep: () => void;
   onAddToWeekly: () => void;
-  linkedInventoryItems: { item: InventoryItem; collectionTitle: string }[];
+  linkedInventoryItems: {
+    item: InventoryItem;
+    collectionTitle: string;
+    quantityUsed: number;
+  }[];
   onToggleCurrents: () => void;
 }) {
   const nextStepIndex = project.steps.findIndex((step) => !step.checked);
@@ -218,6 +226,11 @@ function ProjectCard({
             <h3 className="break-words text-base font-semibold leading-snug text-zinc-900">{project.title}</h3>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <CategoryPill>{project.category}</CategoryPill>
+              {project.craft_source ? (
+                <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[10px] font-medium text-violet-800">
+                  {craftSourceBadgeLabel(project.craft_source)}
+                </span>
+              ) : null}
               <span className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${stageBadgeClass(project.status)}`}>
                 {stageName(project.status)}
               </span>
@@ -284,15 +297,19 @@ function ProjectCard({
           <div className="space-y-1.5">
             <p className="text-[9px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Linked supplies</p>
             <div className="flex flex-wrap gap-1.5">
-              {linkedInventoryItems.map(({ item, collectionTitle }) => (
-                <span key={item.id} title={`${collectionTitle} · ${item.status === "owned" ? "Owned" : "Wishlist"}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1 pr-2 text-[10px] text-zinc-700">
+              {linkedInventoryItems.map(({ item, collectionTitle, quantityUsed }) => (
+                <span key={item.id} title={`${collectionTitle} · ${quantityUsed} used · ${item.quantity} in stash`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-200 bg-zinc-50 py-1 pl-1 pr-2 text-[10px] text-zinc-700">
                   {item.image_url ? (
                     <img src={item.image_url} alt="" className="size-5 shrink-0 rounded-full object-cover" />
+                  ) : item.color_hex ? (
+                    <span
+                      className="size-5 shrink-0 rounded-full border border-zinc-200"
+                      style={{ backgroundColor: item.color_hex }}
+                    />
                   ) : null}
                   <span className="max-w-32 truncate">{item.name}</span>
-                  <span className={`rounded-full px-1.5 py-0.5 text-[8px] font-medium ${item.status === "owned" ? "bg-zinc-200 text-zinc-700" : "bg-amber-100 text-amber-800"}`}>
-                    {item.status === "owned" ? "Owned" : "Wishlist"}
-                  </span>
+                  <span className="tabular-nums text-zinc-500">{quantityUsed} used</span>
+                  <InventoryScrapsBadge item={item} />
                 </span>
               ))}
             </div>
@@ -672,6 +689,9 @@ export function WipBenchDashboard({
           image_url: project.image_url,
           reference_images: project.reference_images,
           linked_inventory_ids: project.linked_inventory_ids,
+          linked_supplies: project.linked_supplies,
+          craft_source: project.craft_source,
+          craft_source_id: project.craft_source_id,
           is_featured_in_currents: project.is_featured_in_currents,
           finished_at: project.finished_at,
         },
@@ -874,11 +894,20 @@ export function WipBenchDashboard({
                 onSetStatus={(status) => void changeStatus(project, status)}
                 onToggleNextStep={() => void toggleNextStep(project)}
                 onAddToWeekly={() => void addProjectStepToWeekly(project)}
-                linkedInventoryItems={project.linked_inventory_ids.flatMap((id) => {
-                  const item = inventoryItems.find((entry) => entry.id === id);
+                linkedInventoryItems={(project.linked_supplies.length
+                  ? project.linked_supplies
+                  : project.linked_inventory_ids.map((inventory_item_id) => ({
+                      inventory_item_id,
+                      quantity_used: 1,
+                    }))
+                ).flatMap((supply) => {
+                  const item = inventoryItems.find(
+                    (entry) => entry.id === supply.inventory_item_id,
+                  );
                   if (!item) return [];
                   return [{
                     item,
+                    quantityUsed: supply.quantity_used,
                     collectionTitle:
                       inventoryCollections.find((entry) => entry.id === item.collection_id)?.title ??
                       "Inventory",
@@ -960,6 +989,7 @@ export function WipBenchDashboard({
           categories={categories}
           inventoryCollections={inventoryCollections}
           inventoryItems={inventoryItems}
+          onInventoryItemsChange={setInventoryItems}
           onAddCategory={addCategory}
           onAddInventoryItem={addInventoryItem}
           onClose={() => setEditing(undefined)}

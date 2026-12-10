@@ -47,7 +47,9 @@ export function GratitudeMiniWidget() {
   return (
     <section className="rounded-xl border border-zinc-200 bg-white p-3.5">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold text-zinc-900">Gratitude / Smile Jar</h2>
+        <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+          Smile jar
+        </h2>
         <Shuffle
           className="size-3.5 text-zinc-400"
           aria-hidden

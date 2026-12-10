@@ -34,7 +34,7 @@ function ProgressBar({
   return (
     <div className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2.5 shadow-sm">
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+        <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
           {label}
         </span>
         {editing ? (

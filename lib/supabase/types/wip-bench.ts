@@ -20,6 +20,21 @@ export type WipTutorialLink = {
   url: string;
 };
 
+export type WipCraftSource = "knitting_nook" | "sewing_corner";
+
+export type WipProjectSupply = {
+  id: string;
+  inventory_item_id: string;
+  quantity_used: number;
+  deducted_from_inventory: boolean;
+};
+
+export type WipProjectSupplyInput = {
+  inventory_item_id: string;
+  quantity_used: number;
+  deducted_from_inventory?: boolean;
+};
+
 export type WipProject = {
   id: string;
   user_id: string;
@@ -35,6 +50,9 @@ export type WipProject = {
   image_url: string | null;
   reference_images: string[];
   linked_inventory_ids: string[];
+  linked_supplies: WipProjectSupply[];
+  craft_source: WipCraftSource | null;
+  craft_source_id: string | null;
   is_featured_in_currents: boolean;
   finished_at: string | null;
   created_at: string;
@@ -43,5 +61,7 @@ export type WipProject = {
 
 export type WipProjectInput = Omit<
   WipProject,
-  "id" | "user_id" | "created_at" | "updated_at"
->;
+  "id" | "user_id" | "created_at" | "updated_at" | "linked_supplies"
+> & {
+  linked_supplies: WipProjectSupplyInput[];
+};

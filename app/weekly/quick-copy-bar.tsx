@@ -38,7 +38,7 @@ export function QuickCopyBar({ quickCopy, onSave }: QuickCopyBarProps) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200/80 bg-zinc-50/60 px-2.5 py-2">
         {PILLS.map(({ key, label }) => {
           const value = quickCopy[key];
           const disabled = !value.trim();
@@ -49,7 +49,7 @@ export function QuickCopyBar({ quickCopy, onSave }: QuickCopyBarProps) {
               type="button"
               disabled={disabled}
               onClick={() => copyValue(label, value)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-900 transition hover:border-zinc-300 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {showCopied ? (
                 <span className="text-emerald-700">Copied!</span>
@@ -62,7 +62,7 @@ export function QuickCopyBar({ quickCopy, onSave }: QuickCopyBarProps) {
         <button
           type="button"
           onClick={() => setEditOpen(true)}
-          className="inline-flex size-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
+          className="inline-flex size-7 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900"
           aria-label="Edit quick copy snippets"
         >
           <Pencil className="size-3.5" aria-hidden />

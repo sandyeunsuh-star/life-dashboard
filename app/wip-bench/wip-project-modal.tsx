@@ -18,6 +18,8 @@ import {
   type FormEvent,
 } from "react";
 
+import { WipLinkedSupplies } from "@/components/wip/wip-linked-supplies";
+import { createBrowserClientInstance } from "@/lib/supabase/client";
 import type {
   InventoryCollection,
   InventoryItem,
@@ -49,6 +51,9 @@ function emptyInput(status: WipProjectStatus): WipProjectInput {
     image_url: null,
     reference_images: [],
     linked_inventory_ids: [],
+    linked_supplies: [],
+    craft_source: null,
+    craft_source_id: null,
     is_featured_in_currents: false,
     finished_at: status === "finished" ? today() : null,
   };
@@ -68,6 +73,18 @@ function projectInput(project: WipProject): WipProjectInput {
     image_url: project.image_url,
     reference_images: project.reference_images,
     linked_inventory_ids: project.linked_inventory_ids,
+    linked_supplies: project.linked_supplies.length
+      ? project.linked_supplies.map((entry) => ({
+          inventory_item_id: entry.inventory_item_id,
+          quantity_used: entry.quantity_used,
+          deducted_from_inventory: entry.deducted_from_inventory,
+        }))
+      : project.linked_inventory_ids.map((inventory_item_id) => ({
+          inventory_item_id,
+          quantity_used: 1,
+        })),
+    craft_source: project.craft_source,
+    craft_source_id: project.craft_source_id,
     is_featured_in_currents: project.is_featured_in_currents,
     finished_at: project.finished_at,
   };
@@ -83,6 +100,7 @@ export function WipProjectModal({
   categories,
   inventoryCollections,
   inventoryItems,
+  onInventoryItemsChange,
   onAddCategory,
   onAddInventoryItem,
   onClose,
@@ -93,6 +111,7 @@ export function WipProjectModal({
   categories: string[];
   inventoryCollections: InventoryCollection[];
   inventoryItems: InventoryItem[];
+  onInventoryItemsChange: (items: InventoryItem[]) => void;
   onAddCategory: (category: string) => string | null;
   onAddInventoryItem: (input: InventoryItemInput) => Promise<InventoryItem>;
   onClose: () => void;
@@ -102,6 +121,7 @@ export function WipProjectModal({
     referenceFiles: File[],
   ) => Promise<void>;
 }) {
+  const supabase = createBrowserClientInstance();
   const [form, setForm] = useState<WipProjectInput>(() =>
     project ? projectInput(project) : emptyInput(preselectedStatus),
   );
@@ -121,7 +141,6 @@ export function WipProjectModal({
   const [categoryDraft, setCategoryDraft] = useState("");
   const [categoryError, setCategoryError] = useState("");
   const [dragging, setDragging] = useState(false);
-  const [inventorySearch, setInventorySearch] = useState("");
   const [addingInventoryItem, setAddingInventoryItem] = useState(false);
   const [inventoryName, setInventoryName] = useState("");
   const [inventoryCollectionId, setInventoryCollectionId] = useState(
@@ -196,11 +215,20 @@ export function WipProjectModal({
         collection_id: inventoryCollectionId,
         name: inventoryName.trim(),
         status: inventoryStatus,
+        quantity: inventoryStatus === "wishlist" ? 0 : 1,
+        has_scraps: false,
+        scrap_note: null,
         image_url: null,
+        color_hex: null,
         tags: [],
         notes: null,
         custom_fields: {},
       });
+      onInventoryItemsChange([...inventoryItems, item]);
+      setValue("linked_supplies", [
+        ...form.linked_supplies,
+        { inventory_item_id: item.id, quantity_used: 1 },
+      ]);
       setValue(
         "linked_inventory_ids",
         [...new Set([...form.linked_inventory_ids, item.id])],
@@ -499,11 +527,8 @@ export function WipProjectModal({
             </section>
 
             <section>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className={labelClass}>Linked Supplies from Inventory</h3>
-                  <p className="mt-0.5 text-[11px] text-zinc-500">Attach owned supplies or wishlist items to this project.</p>
-                </div>
+              <div className="mb-2 flex items-start justify-between gap-3">
+                <span />
                 <button
                   type="button"
                   onClick={() => setAddingInventoryItem((open) => !open)}
@@ -513,87 +538,21 @@ export function WipProjectModal({
                   <Plus className="size-3.5" aria-hidden /> Add to Inventory
                 </button>
               </div>
-              {form.linked_inventory_ids
-                .filter((id) => !inventoryItems.some((item) => item.id === id))
-                .map((id) => (
-                  <div key={id} className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-2 py-2 text-[10px] text-amber-900">
-                    <span>Linked inventory item is unavailable</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setValue(
-                          "linked_inventory_ids",
-                          form.linked_inventory_ids.filter((entry) => entry !== id),
-                        )
-                      }
-                      className="font-medium underline underline-offset-2"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-              {inventoryCollections.length ? (
-                <>
-                  <input
-                    value={inventorySearch}
-                    onChange={(event) => setInventorySearch(event.target.value)}
-                    placeholder="Search inventory supplies..."
-                    aria-label="Search inventory supplies"
-                    className={`${fieldClass} mt-2`}
-                  />
-                  <div className="mt-2 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-zinc-200 p-1.5">
-                    {inventoryItems
-                      .filter((item) => {
-                        const collectionName =
-                          inventoryCollections.find((entry) => entry.id === item.collection_id)?.title ?? "";
-                        const query = inventorySearch.trim().toLocaleLowerCase();
-                        return !query || [item.name, item.status, collectionName]
-                          .some((value) => value.toLocaleLowerCase().includes(query));
-                      })
-                      .map((item) => {
-                        const collectionName =
-                          inventoryCollections.find((entry) => entry.id === item.collection_id)?.title ?? "Inventory";
-                        const checked = form.linked_inventory_ids.includes(item.id);
-                        return (
-                          <label key={item.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-zinc-50">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(event) =>
-                                setValue(
-                                  "linked_inventory_ids",
-                                  event.target.checked
-                                    ? [...form.linked_inventory_ids, item.id]
-                                    : form.linked_inventory_ids.filter((id) => id !== item.id),
-                                )
-                              }
-                              className="size-4 shrink-0 accent-zinc-900"
-                            />
-                            {item.image_url ? (
-                              <img src={item.image_url} alt="" className="size-9 shrink-0 rounded-lg border border-zinc-200 object-cover" />
-                            ) : (
-                              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-400"><Scissors className="size-4" aria-hidden /></span>
-                            )}
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-medium text-zinc-800">{item.name}</span>
-                              <span className="block truncate text-[10px] text-zinc-500">{collectionName}</span>
-                            </span>
-                            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${item.status === "owned" ? "border-zinc-200 bg-zinc-100 text-zinc-700" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
-                              {item.status === "owned" ? "Owned" : "Wishlist"}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    {!inventoryItems.length ? (
-                      <p className="px-2 py-4 text-center text-xs text-zinc-500">No inventory items yet.</p>
-                    ) : null}
-                  </div>
-                </>
-              ) : (
-                <p className="mt-2 rounded-xl bg-zinc-50 px-3 py-3 text-xs text-zinc-500">
-                  Create an Inventory collection first. <a href="/inventory" className="font-medium text-zinc-800 underline underline-offset-2">Open Inventory</a>
-                </p>
-              )}
+              <WipLinkedSupplies
+                supabase={supabase}
+                supplies={form.linked_supplies}
+                onSuppliesChange={(linked_supplies) => {
+                  setValue("linked_supplies", linked_supplies);
+                  setValue(
+                    "linked_inventory_ids",
+                    linked_supplies.map((entry) => entry.inventory_item_id),
+                  );
+                }}
+                inventoryCollections={inventoryCollections}
+                inventoryItems={inventoryItems}
+                onInventoryItemsChange={onInventoryItemsChange}
+                onAddInventoryItem={onAddInventoryItem}
+              />
               {addingInventoryItem && inventoryCollections.length ? (
                 <div className="mt-2 space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
                   <input

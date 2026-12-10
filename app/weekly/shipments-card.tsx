@@ -131,8 +131,8 @@ export function ShipmentsCard({
             className={`size-4 shrink-0 text-zinc-400 transition ${collapsed ? "-rotate-90" : ""}`}
             aria-hidden
           />
-          <h2 className="text-xs font-semibold tracking-widest text-zinc-500">
-            SHIPMENTS ({activeCount})
+          <h2 className="text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+            Shipments ({activeCount})
           </h2>
         </button>
         {!collapsed ? (

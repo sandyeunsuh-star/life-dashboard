@@ -23,7 +23,11 @@ export type InventoryItem = {
   collection_id: string;
   name: string;
   status: InventoryStatus;
+  quantity: number;
+  has_scraps: boolean;
+  scrap_note: string | null;
   image_url: string | null;
+  color_hex: string | null;
   tags: string[];
   notes: string | null;
   custom_fields: Record<string, string>;
@@ -41,7 +45,11 @@ export type InventoryItemInput = Pick<
   | "collection_id"
   | "name"
   | "status"
+  | "quantity"
+  | "has_scraps"
+  | "scrap_note"
   | "image_url"
+  | "color_hex"
   | "tags"
   | "notes"
   | "custom_fields"

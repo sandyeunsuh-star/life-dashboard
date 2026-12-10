@@ -2,15 +2,17 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import { logSupabaseError } from "@/lib/supabase/errors";
 import { requireAuthUser } from "@/lib/supabase/require-auth-user";
+import { replaceWipProjectSupplies } from "@/lib/supabase/queries/wip-supplies";
 import type {
   WipProject,
   WipProjectInput,
   WipProjectStatus,
 } from "@/lib/supabase/types/wip-bench";
+import { syncWipProjectToCraftRoom } from "@/lib/wip/craft-room-sync";
 import { toDateString } from "@/lib/weekly/dates";
 
 const SELECT =
-  "id, user_id, title, category, status, next_step, steps, tutorial_links, supplies_needed, notes, reflection_notes, image_url, reference_images, linked_inventory_ids, is_featured_in_currents, finished_at, created_at, updated_at";
+  "id, user_id, title, category, status, next_step, steps, tutorial_links, supplies_needed, notes, reflection_notes, image_url, reference_images, linked_inventory_ids, craft_source, craft_source_id, is_featured_in_currents, finished_at, created_at, updated_at";
 
 function authError(error: Error | null): PostgrestError | null {
   return error
@@ -80,6 +82,13 @@ function normalizeProject(row: Record<string, unknown>): WipProject {
           (id): id is string => typeof id === "string",
         )
       : [],
+    linked_supplies: [],
+    craft_source:
+      row.craft_source === "knitting_nook" || row.craft_source === "sewing_corner"
+        ? row.craft_source
+        : null,
+    craft_source_id:
+      typeof row.craft_source_id === "string" ? row.craft_source_id : null,
     is_featured_in_currents: Boolean(row.is_featured_in_currents),
     finished_at: typeof row.finished_at === "string" ? row.finished_at : null,
     created_at: String(row.created_at),
@@ -90,6 +99,47 @@ function normalizeProject(row: Record<string, unknown>): WipProject {
 function report(action: string, error: PostgrestError) {
   logSupabaseError(action, error);
   return { data: null, error };
+}
+
+async function attachSuppliesToProjects(
+  supabase: SupabaseClient,
+  userId: string,
+  projects: WipProject[],
+) {
+  if (!projects.length) return projects;
+  const { data: supplyRows, error } = await supabase
+    .from("wip_project_supplies")
+    .select("id, wip_project_id, inventory_item_id, quantity_used, deducted_from_inventory")
+    .eq("user_id", userId);
+  if (error) {
+    logSupabaseError("attachSuppliesToProjects", error);
+    return projects;
+  }
+  const byProject = new Map<string, WipProject["linked_supplies"]>();
+  for (const row of supplyRows ?? []) {
+    const projectId = String((row as { wip_project_id: string }).wip_project_id);
+    const list = byProject.get(projectId) ?? [];
+    list.push({
+      id: String((row as { id: string }).id),
+      inventory_item_id: String((row as { inventory_item_id: string }).inventory_item_id),
+      quantity_used: Number((row as { quantity_used: number }).quantity_used) || 1,
+      deducted_from_inventory: Boolean(
+        (row as { deducted_from_inventory: boolean }).deducted_from_inventory,
+      ),
+    });
+    byProject.set(projectId, list);
+  }
+  return projects.map((project) => {
+    const linkedSupplies = byProject.get(project.id) ?? [];
+    const linkedIds = linkedSupplies.length
+      ? linkedSupplies.map((entry) => entry.inventory_item_id)
+      : project.linked_inventory_ids;
+    return {
+      ...project,
+      linked_supplies: linkedSupplies,
+      linked_inventory_ids: linkedIds,
+    };
+  });
 }
 
 export async function listWipProjects(supabase: SupabaseClient) {
@@ -104,10 +154,11 @@ export async function listWipProjects(supabase: SupabaseClient) {
     .eq("user_id", user.id)
     .order("updated_at", { ascending: false });
   if (error) return report("listWipProjects", error);
+  const projects = (data ?? []).map((row) =>
+    normalizeProject(row as Record<string, unknown>),
+  );
   return {
-    data: (data ?? []).map((row) =>
-      normalizeProject(row as Record<string, unknown>),
-    ),
+    data: await attachSuppliesToProjects(supabase, user.id, projects),
     error: null,
   };
 }
@@ -139,24 +190,15 @@ export async function saveWipProject(
       } as PostgrestError,
     };
   }
-  const linkedInventoryIds = [...new Set(input.linked_inventory_ids)];
-  if (linkedInventoryIds.length) {
-    const { data: linkedItems, error: linkedItemsError } = await supabase
-      .from("inventory_items")
-      .select("id")
-      .eq("user_id", user.id)
-      .in("id", linkedInventoryIds);
-    if (linkedItemsError) return report("saveWipProject linked inventory", linkedItemsError);
-    if ((linkedItems ?? []).length !== linkedInventoryIds.length) {
-      return {
-        data: null,
-        error: {
-          message: "One or more linked inventory items are no longer available.",
-          code: "validation_error",
-        } as PostgrestError,
-      };
-    }
-  }
+  const supplyInput = input.linked_supplies.length
+    ? input.linked_supplies
+    : input.linked_inventory_ids.map((inventoryItemId) => ({
+        inventory_item_id: inventoryItemId,
+        quantity_used: 1,
+      }));
+  const linkedInventoryIds = [
+    ...new Set(supplyInput.map((entry) => entry.inventory_item_id)),
+  ];
   const payload = {
     user_id: user.id,
     title: input.title.trim(),
@@ -190,8 +232,29 @@ export async function saveWipProject(
     : supabase.from("wip_projects").insert(payload);
   const { data, error } = await query.select(SELECT).single();
   if (error) return report("saveWipProject", error);
+  const saved = normalizeProject(data as Record<string, unknown>);
+  const supplyResult = await replaceWipProjectSupplies(
+    supabase,
+    saved.id,
+    supplyInput,
+  );
+  if (supplyResult.error || !supplyResult.data) {
+    return {
+      data: null,
+      error: supplyResult.error ?? ({
+        message: "Could not save linked supplies.",
+        code: "validation_error",
+      } as PostgrestError),
+    };
+  }
+  const withSupplies: WipProject = {
+    ...saved,
+    linked_supplies: supplyResult.data,
+    linked_inventory_ids: supplyResult.data.map((entry) => entry.inventory_item_id),
+  };
+  await syncWipProjectToCraftRoom(supabase, withSupplies);
   return {
-    data: normalizeProject(data as Record<string, unknown>),
+    data: withSupplies,
     error: null,
   };
 }
@@ -218,8 +281,11 @@ export async function setWipProjectStatus(
     .select(SELECT)
     .single();
   if (error) return report("setWipProjectStatus", error);
+  const updated = normalizeProject(data as Record<string, unknown>);
+  const [withSupplies] = await attachSuppliesToProjects(supabase, user.id, [updated]);
+  await syncWipProjectToCraftRoom(supabase, withSupplies);
   return {
-    data: normalizeProject(data as Record<string, unknown>),
+    data: withSupplies,
     error: null,
   };
 }

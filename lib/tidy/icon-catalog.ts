@@ -50,6 +50,13 @@ const GROUPS = [
     ],
   },
   {
+    label: "Finance & Money",
+    icons: [
+      "Wallet", "CreditCard", "Landmark", "PiggyBank", "Receipt", "Coins",
+      "BadgeDollarSign",
+    ],
+  },
+  {
     label: "Creative, Books & Wellness",
     icons: [
       "Heart", "Palette", "PenTool", "BookOpen", "Music", "Headphones", "Tv",
@@ -62,6 +69,16 @@ const GROUPS = [
     ],
   },
 ] as const;
+
+const ICON_KEYWORDS: Record<string, string> = {
+  wallet: "finance money pay budget",
+  "credit-card": "finance money bills pay",
+  landmark: "finance money bank rent",
+  "piggy-bank": "finance money budget savings",
+  receipt: "finance money bills pay",
+  coins: "finance money budget",
+  "badge-dollar-sign": "finance money rent pay",
+};
 
 export type TidyIconGroup = (typeof GROUPS)[number]["label"];
 
@@ -77,6 +94,7 @@ export type TidyIconEntry = {
   key: string;
   group: TidyIconGroup;
   icon: LucideIcon;
+  keywords?: string;
 };
 
 function resolveIcon(name: string): LucideIcon | null {
@@ -90,7 +108,16 @@ function resolveIcon(name: string): LucideIcon | null {
 export const TIDY_ICON_CATALOG: TidyIconEntry[] = GROUPS.flatMap((group) =>
   [...new Set(group.icons)].flatMap((name) => {
     const icon = resolveIcon(name);
-    return icon ? [{ name, key: iconKey(name), group: group.label, icon }] : [];
+    const key = iconKey(name);
+    return icon
+      ? [{
+          name,
+          key,
+          group: group.label,
+          icon,
+          keywords: ICON_KEYWORDS[key],
+        }]
+      : [];
   }),
 );
 

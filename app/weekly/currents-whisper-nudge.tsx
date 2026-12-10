@@ -32,12 +32,11 @@ export function CurrentsWhisperNudge({ currentYm }: CurrentsWhisperNudgeProps) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-stone-200/90 bg-[#F7F5F2] px-4 py-3 shadow-sm">
       <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-medium tracking-[0.2em] text-stone-500 uppercase">
+        <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
           Currents
         </p>
-        <p className="mt-1 text-sm text-stone-700">
-          <span className="font-serif text-stone-900">{label}</span> isn&apos;t
-          in the archive yet.
+        <p className="mt-1 text-sm text-zinc-700">
+          {label} isn&apos;t in the archive yet.
         </p>
         <Link
           href="/currents"

@@ -32,7 +32,20 @@ import {
   sewingPatternPdfPath,
   uploadSewingObject,
 } from "@/lib/supabase/storage/sewing-patterns";
+import { WipLinkedSupplies } from "@/components/wip/wip-linked-supplies";
+import { listWipProjectSupplies } from "@/lib/supabase/queries/wip-supplies";
+import type {
+  InventoryCollection,
+  InventoryItem,
+  InventoryItemInput,
+} from "@/lib/supabase/types/inventory";
 import type { SewingPatternRow } from "@/lib/supabase/types/sewing-pattern";
+import type { WipProjectSupplyInput } from "@/lib/supabase/types/wip-bench";
+import {
+  getWipProjectIdForCraftSource,
+  sewingPatternSyncsToWipBench,
+} from "@/lib/wip/craft-room-sync";
+import { persistSewingPatternBench } from "@/lib/wip/persist-craft-supplies";
 import {
   formInputMdClass,
   formLabelClass,
@@ -49,6 +62,10 @@ type SewingPatternModalProps = {
   pattern: SewingPatternRow | null;
   defaultIsWishlist?: boolean;
   designerSuggestions: string[];
+  inventoryCollections: InventoryCollection[];
+  inventoryItems: InventoryItem[];
+  onInventoryItemsChange: (items: InventoryItem[]) => void;
+  onAddInventoryItem: (input: InventoryItemInput) => Promise<InventoryItem>;
   onClose: () => void;
   onSaved: (pattern: SewingPatternRow) => void;
   onDeleted?: (id: string) => void;
@@ -124,6 +141,10 @@ export function SewingPatternModal({
   pattern,
   defaultIsWishlist = false,
   designerSuggestions,
+  inventoryCollections,
+  inventoryItems,
+  onInventoryItemsChange,
+  onAddInventoryItem,
   onClose,
   onSaved,
   onDeleted,
@@ -131,6 +152,7 @@ export function SewingPatternModal({
   const titleId = useId();
   const datalistId = useId();
   const formRef = useRef<HTMLFormElement>(null);
+  const [linkedSupplies, setLinkedSupplies] = useState<WipProjectSupplyInput[]>([]);
 
   const [form, setForm] = useState<FormState>(emptyForm());
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
@@ -300,6 +322,7 @@ export function SewingPatternModal({
           pattern_drive_url: form.pattern_drive_url,
         };
 
+        let saved: SewingPatternRow | null = null;
         if (pattern) {
           const { data, error: updateError } = await updateSewingPattern(
             supabase,
@@ -307,14 +330,27 @@ export function SewingPatternModal({
             payload,
           );
           if (updateError) throw updateError;
-          if (data) onSaved(data);
+          saved = data;
         } else {
           const { data, error: createError } = await createSewingPattern(
             supabase,
             payload,
           );
           if (createError) throw createError;
-          if (data) onSaved(data);
+          saved = data;
+        }
+        if (saved) {
+          const coverUrl = saved.cover_path
+            ? await resolveSewingCoverUrl(supabase, saved.cover_path)
+            : null;
+          const benchError = await persistSewingPatternBench(
+            supabase,
+            saved,
+            coverUrl,
+            linkedSupplies,
+          );
+          if (benchError.error) throw benchError.error;
+          onSaved(saved);
         }
 
         onClose();
@@ -326,6 +362,7 @@ export function SewingPatternModal({
     },
     [
       form,
+      linkedSupplies,
       onClose,
       onSaved,
       pattern,
@@ -343,6 +380,41 @@ export function SewingPatternModal({
   }, [handleSave]);
 
   useSaveKeyboardShortcut(open, loading, saveViaShortcut);
+
+  useEffect(() => {
+    if (!open) {
+      setLinkedSupplies([]);
+      return;
+    }
+    if (!pattern?.id) return;
+    const supabase = createBrowserClientInstance();
+    void (async () => {
+      const wipResult = await getWipProjectIdForCraftSource(
+        supabase,
+        "sewing_corner",
+        pattern.id,
+      );
+      if (!wipResult.data) return;
+      const suppliesResult = await listWipProjectSupplies(supabase, wipResult.data);
+      if (suppliesResult.data) {
+        setLinkedSupplies(
+          suppliesResult.data.map((entry) => ({
+            id: entry.id,
+            inventory_item_id: entry.inventory_item_id,
+            quantity_used: entry.quantity_used,
+            deducted_from_inventory: entry.deducted_from_inventory,
+          })),
+        );
+      }
+    })();
+  }, [open, pattern?.id]);
+
+  const showLinkedSupplies =
+    !form.is_wishlist &&
+    sewingPatternSyncsToWipBench({
+      status: form.status,
+      is_wishlist: form.is_wishlist,
+    });
 
   async function handleMoveToLibrary() {
     if (!pattern) return;
@@ -658,6 +730,21 @@ export function SewingPatternModal({
                 "PDF on file"
               }
             />
+
+            {showLinkedSupplies && inventoryCollections.length ? (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/50 p-4">
+                <WipLinkedSupplies
+                  supabase={createBrowserClientInstance()}
+                  supplies={linkedSupplies}
+                  onSuppliesChange={setLinkedSupplies}
+                  inventoryCollections={inventoryCollections}
+                  inventoryItems={inventoryItems}
+                  onInventoryItemsChange={onInventoryItemsChange}
+                  onAddInventoryItem={onAddInventoryItem}
+                  compact
+                />
+              </div>
+            ) : null}
 
             <label className="flex flex-col gap-1.5">
               <span className={formLabelClass}>Project notes</span>

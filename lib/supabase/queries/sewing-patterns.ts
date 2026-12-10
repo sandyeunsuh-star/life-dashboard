@@ -195,6 +195,13 @@ export async function deleteSewingPattern(supabase: SupabaseClient, id: string) 
     .eq("id", id)
     .eq("user_id", user.id);
 
+  await supabase
+    .from("wip_projects")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("craft_source", "sewing_corner")
+    .eq("craft_source_id", id);
+
   if (error) {
     logSupabaseError("deleteSewingPattern", error);
     return { error: error as PostgrestError };

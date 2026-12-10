@@ -180,6 +180,13 @@ export async function deleteKnittingPattern(
     .eq("id", id)
     .eq("user_id", user.id);
 
+  await supabase
+    .from("wip_projects")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("craft_source", "knitting_nook")
+    .eq("craft_source_id", id);
+
   if (error) {
     logSupabaseError("deleteKnittingPattern", error);
     return { error: error as PostgrestError };

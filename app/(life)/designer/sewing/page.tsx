@@ -5,10 +5,12 @@ import { SewingCornerDashboard } from "@/app/sewing/sewing-corner-dashboard";
 import { CreativeRoomSectionNav } from "@/components/creative-room-section-nav";
 import { CreativeRoomWorkspaceTabs } from "@/components/creative-room-workspace-tabs";
 import { formatSupabaseError } from "@/lib/supabase/errors";
+import { fetchInventorySnapshot } from "@/lib/supabase/queries/inventory";
 import {
   listSewingDesigners,
   listSewingPatterns,
 } from "@/lib/supabase/queries/sewing-patterns";
+import { reconcileCraftRoomWipProjects } from "@/lib/wip/craft-room-sync";
 import { createServerClientInstance } from "@/lib/supabase/server";
 
 export const instant = false;
@@ -17,9 +19,11 @@ async function SewingContent() {
   await connection();
 
   const supabase = await createServerClientInstance();
-  const [patternsResult, designersResult] = await Promise.all([
+  const [, patternsResult, designersResult, inventoryResult] = await Promise.all([
+    reconcileCraftRoomWipProjects(supabase),
     listSewingPatterns(supabase),
     listSewingDesigners(supabase),
+    fetchInventorySnapshot(supabase),
   ]);
 
   if (patternsResult.error) {
@@ -27,6 +31,9 @@ async function SewingContent() {
   }
   if (designersResult.error) {
     throw new Error(formatSupabaseError(designersResult.error));
+  }
+  if (inventoryResult.error) {
+    throw new Error(formatSupabaseError(inventoryResult.error));
   }
 
   return (
@@ -36,6 +43,8 @@ async function SewingContent() {
       <SewingCornerDashboard
         initialPatterns={patternsResult.data ?? []}
         designerSuggestions={designersResult.data ?? []}
+        initialInventoryCollections={inventoryResult.data?.collections ?? []}
+        initialInventoryItems={inventoryResult.data?.items ?? []}
       />
     </main>
   );

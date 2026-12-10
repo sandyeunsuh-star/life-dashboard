@@ -9,6 +9,8 @@ create table if not exists public.wip_projects (
   steps jsonb not null default '[]'::jsonb,
   tutorial_links jsonb not null default '[]'::jsonb,
   supplies_needed text,
+  craft_source text check (craft_source is null or craft_source in ('knitting_nook', 'sewing_corner')),
+  craft_source_id uuid,
   notes text,
   reflection_notes text,
   image_url text,

@@ -131,6 +131,7 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
     initial.todayDateIso || todayLocalDateIso(),
   );
   const [redeemingGoal, setRedeemingGoal] = useState(false);
+  const [redeemingRewardId, setRedeemingRewardId] = useState<string | null>(null);
   const [removingRewardId, setRemovingRewardId] = useState<string | null>(null);
   const [weekStart, setWeekStart] = useState(initial.weekStart ?? "");
   const [weeklySchedule, setWeeklySchedule] = useState<
@@ -577,16 +578,21 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
 
   const handleRedeem = useCallback(
     async (reward: TidyReward) => {
-      const supabase = createBrowserClientInstance();
-      const { data, balance, error } = await redeemTidyReward(supabase, reward);
-      if (error) {
-        console.error(formatSupabaseError(error));
-        return;
-      }
-      if (data) {
-        setRewards((prev) => prev.map((r) => (r.id === data.id ? data : r)));
-        setPointBalance(balance);
-        showToast(`🎉 Redeemed “${data.title}”!`);
+      setRedeemingRewardId(reward.id);
+      try {
+        const supabase = createBrowserClientInstance();
+        const { data, balance, error } = await redeemTidyReward(supabase, reward);
+        if (error) {
+          console.error(formatSupabaseError(error));
+          return;
+        }
+        if (data) {
+          setRewards((prev) => prev.map((r) => (r.id === data.id ? data : r)));
+          setPointBalance(balance);
+          showToast(`🎉 Redeemed “${data.title}”!`);
+        }
+      } finally {
+        setRedeemingRewardId(null);
       }
     },
     [showToast],
@@ -963,6 +969,8 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
                 onEdit={() => setRewardModal(reward)}
                 onRemove={() => void handleRemoveReward(reward)}
                 removing={removingRewardId === reward.id}
+                redeemDisabled={redeemingRewardId === reward.id}
+                redeeming={redeemingRewardId === reward.id}
               />
             ))}
             {filteredRewards.length === 0 ? (

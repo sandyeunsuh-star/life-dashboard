@@ -13,6 +13,11 @@ import {
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { uploadInventoryImage } from "@/lib/supabase/storage/inventory";
+import {
+  inventoryColorHexForPicker,
+  isInventoryColorHexInputPartial,
+  normalizeInventoryColorHex,
+} from "@/lib/inventory/color-hex";
 import type {
   InventoryCollection,
   InventoryCustomFieldDef,
@@ -34,7 +39,11 @@ export function InventoryItemModal({
   onSave: (values: {
     name: string;
     status: InventoryStatus;
+    quantity: number;
+    has_scraps: boolean;
+    scrap_note: string | null;
     image_url: string | null;
+    color_hex: string | null;
     tags: string[];
     notes: string;
     custom_fields: Record<string, string>;
@@ -44,7 +53,11 @@ export function InventoryItemModal({
 }) {
   const [name, setName] = useState(item?.name ?? "");
   const [status, setStatus] = useState<InventoryStatus>(item?.status ?? "owned");
+  const [quantity, setQuantity] = useState(item?.status === "wishlist" ? 0 : item?.quantity ?? 1);
+  const [hasScraps, setHasScraps] = useState(item?.has_scraps ?? false);
+  const [scrapNote, setScrapNote] = useState(item?.scrap_note ?? "");
   const [imageUrl, setImageUrl] = useState(item?.image_url ?? "");
+  const [colorHexText, setColorHexText] = useState(item?.color_hex ?? "");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [tags, setTags] = useState(item?.tags.join(", ") ?? "");
@@ -123,10 +136,21 @@ export function InventoryItemModal({
         if (upload.error) throw upload.error;
         finalImageUrl = upload.data?.imageUrl ?? null;
       }
+      const normalizedColor = normalizeInventoryColorHex(colorHexText);
+      if (colorHexText.trim() && !normalizedColor) {
+        setError("Enter a valid hex color (e.g. #D96B52).");
+        setBusy(false);
+        return;
+      }
+      const wishlist = status === "wishlist";
       await onSave({
         name: name.trim(),
         status,
+        quantity: wishlist ? 0 : Math.max(0, quantity),
+        has_scraps: wishlist ? false : hasScraps,
+        scrap_note: wishlist ? null : hasScraps ? scrapNote.trim() || null : null,
         image_url: finalImageUrl,
+        color_hex: normalizedColor,
         tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
         notes: notes.trim(),
         custom_fields: customFields,
@@ -197,12 +221,134 @@ export function InventoryItemModal({
             <legend className="mb-1.5 text-sm font-medium text-zinc-700">Status</legend>
             <div className="flex gap-2">
               {(["owned", "wishlist"] as const).map((value) => (
-                <button key={value} type="button" onClick={() => setStatus(value)} className={`rounded-full border px-3 py-1.5 text-xs font-medium capitalize ${status === value ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"}`}>
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setStatus(value);
+                    if (value === "wishlist") {
+                      setQuantity(0);
+                      setHasScraps(false);
+                      setScrapNote("");
+                    } else if (quantity === 0) {
+                      setQuantity(1);
+                    }
+                  }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium capitalize ${status === value ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"}`}
+                >
                   {value === "wishlist" ? "Wishlist" : "Owned"}
                 </button>
               ))}
             </div>
           </fieldset>
+
+          {status !== "wishlist" ? (
+            <div className="space-y-3">
+              <div>
+                <span className="mb-1.5 block text-sm font-medium text-zinc-700">Quantity</span>
+                <div className="inline-flex items-center rounded-lg border border-zinc-200 bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((current) => Math.max(0, current - 1))}
+                    className="inline-flex size-10 items-center justify-center text-zinc-500 hover:bg-zinc-50"
+                    aria-label="Decrease quantity"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    value={quantity}
+                    onChange={(event) =>
+                      setQuantity(Math.max(0, Number(event.target.value) || 0))
+                    }
+                    className="w-14 border-x border-zinc-200 bg-transparent py-2 text-center text-sm font-medium tabular-nums outline-none"
+                    aria-label="Quantity"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQuantity((current) => current + 1)}
+                    className="inline-flex size-10 items-center justify-center text-zinc-500 hover:bg-zinc-50"
+                    aria-label="Increase quantity"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHasScraps((open) => !open);
+                    if (hasScraps) setScrapNote("");
+                  }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    hasScraps
+                      ? "border-amber-300 bg-amber-50 text-amber-900"
+                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"
+                  }`}
+                >
+                  Leftover scraps
+                </button>
+                {hasScraps ? (
+                  <input
+                    value={scrapNote}
+                    onChange={(event) => setScrapNote(event.target.value)}
+                    placeholder="~40g cake"
+                    className="mt-2 h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-sm font-medium text-zinc-700">
+                Color swatch <span className="font-normal text-zinc-400">optional</span>
+              </span>
+              {colorHexText.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => setColorHexText("")}
+                  className="text-xs font-medium text-zinc-500 hover:text-zinc-800"
+                >
+                  Clear color
+                </button>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={inventoryColorHexForPicker(colorHexText)}
+                onChange={(event) => {
+                  const next = event.target.value.toUpperCase();
+                  setColorHexText(next);
+                }}
+                className="size-10 shrink-0 cursor-pointer rounded-lg border border-zinc-200 bg-white p-0.5"
+                aria-label="Pick color swatch"
+              />
+              <input
+                value={colorHexText}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (isInventoryColorHexInputPartial(next)) setColorHexText(next);
+                }}
+                onBlur={() => {
+                  const normalized = normalizeInventoryColorHex(colorHexText);
+                  if (normalized) setColorHexText(normalized);
+                }}
+                placeholder="#D96B52"
+                spellCheck={false}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-3 font-mono text-sm text-zinc-900 outline-none focus:border-zinc-400"
+                aria-label="Hex color"
+              />
+            </div>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Used when there is no photo — great for yarn, fabric, and paint chips.
+            </p>
+          </div>
 
           <div>
             <label className="mb-1.5 block text-sm font-medium text-zinc-700">Photo</label>

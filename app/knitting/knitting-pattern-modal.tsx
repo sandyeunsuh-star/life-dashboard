@@ -32,7 +32,20 @@ import {
   removeKnittingObject,
   uploadKnittingObject,
 } from "@/lib/supabase/storage/knitting-patterns";
+import { WipLinkedSupplies } from "@/components/wip/wip-linked-supplies";
+import {
+  getWipProjectIdForCraftSource,
+  knittingPatternSyncsToWipBench,
+} from "@/lib/wip/craft-room-sync";
+import { persistKnittingPatternBench } from "@/lib/wip/persist-craft-supplies";
+import { listWipProjectSupplies } from "@/lib/supabase/queries/wip-supplies";
+import type {
+  InventoryCollection,
+  InventoryItem,
+  InventoryItemInput,
+} from "@/lib/supabase/types/inventory";
 import type { KnittingPatternRow } from "@/lib/supabase/types/knitting-pattern";
+import type { WipProjectSupplyInput } from "@/lib/supabase/types/wip-bench";
 import {
   formInputMdClass,
   formLabelClass,
@@ -49,6 +62,10 @@ type KnittingPatternModalProps = {
   pattern: KnittingPatternRow | null;
   defaultIsWishlist?: boolean;
   designerSuggestions: string[];
+  inventoryCollections: InventoryCollection[];
+  inventoryItems: InventoryItem[];
+  onInventoryItemsChange: (items: InventoryItem[]) => void;
+  onAddInventoryItem: (input: InventoryItemInput) => Promise<InventoryItem>;
   onClose: () => void;
   onSaved: (pattern: KnittingPatternRow) => void;
   onDeleted?: (id: string) => void;
@@ -112,12 +129,17 @@ export function KnittingPatternModal({
   pattern,
   defaultIsWishlist = false,
   designerSuggestions,
+  inventoryCollections,
+  inventoryItems,
+  onInventoryItemsChange,
+  onAddInventoryItem,
   onClose,
   onSaved,
   onDeleted,
 }: KnittingPatternModalProps) {
   const titleId = useId();
   const formRef = useRef<HTMLFormElement>(null);
+  const [linkedSupplies, setLinkedSupplies] = useState<WipProjectSupplyInput[]>([]);
   const datalistId = useId();
 
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -253,6 +275,7 @@ export function KnittingPatternModal({
           pdf_filename,
         };
 
+        let saved: KnittingPatternRow | null = null;
         if (pattern) {
           const { data, error: updateError } = await updateKnittingPattern(
             supabase,
@@ -260,14 +283,27 @@ export function KnittingPatternModal({
             payload,
           );
           if (updateError) throw updateError;
-          if (data) onSaved(data);
+          saved = data;
         } else {
           const { data, error: createError } = await createKnittingPattern(
             supabase,
             payload,
           );
           if (createError) throw createError;
-          if (data) onSaved(data);
+          saved = data;
+        }
+        if (saved) {
+          const coverUrl = saved.cover_path
+            ? await resolveKnittingCoverUrl(supabase, saved.cover_path)
+            : null;
+          const benchError = await persistKnittingPatternBench(
+            supabase,
+            saved,
+            coverUrl,
+            linkedSupplies,
+          );
+          if (benchError.error) throw benchError.error;
+          onSaved(saved);
         }
 
         onClose();
@@ -277,7 +313,7 @@ export function KnittingPatternModal({
         setLoading(false);
       }
     },
-    [form, onClose, onSaved, pattern, pendingCover, pendingPdf, removeCover, removePdf],
+    [form, linkedSupplies, onClose, onSaved, pattern, pendingCover, pendingPdf, removeCover, removePdf],
   );
 
   const saveViaShortcut = useCallback(() => {
@@ -294,6 +330,41 @@ export function KnittingPatternModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, loading, onClose]);
+
+  useEffect(() => {
+    if (!open) {
+      setLinkedSupplies([]);
+      return;
+    }
+    if (!pattern?.id) return;
+    const supabase = createBrowserClientInstance();
+    void (async () => {
+      const wipResult = await getWipProjectIdForCraftSource(
+        supabase,
+        "knitting_nook",
+        pattern.id,
+      );
+      if (!wipResult.data) return;
+      const suppliesResult = await listWipProjectSupplies(supabase, wipResult.data);
+      if (suppliesResult.data) {
+        setLinkedSupplies(
+          suppliesResult.data.map((entry) => ({
+            id: entry.id,
+            inventory_item_id: entry.inventory_item_id,
+            quantity_used: entry.quantity_used,
+            deducted_from_inventory: entry.deducted_from_inventory,
+          })),
+        );
+      }
+    })();
+  }, [open, pattern?.id]);
+
+  const showLinkedSupplies =
+    !form.is_wishlist &&
+    knittingPatternSyncsToWipBench({
+      status: form.status,
+      is_wishlist: form.is_wishlist,
+    });
 
   async function openCurrentPdf() {
     const path = removePdf ? null : form.pdf_path;
@@ -660,6 +731,21 @@ export function KnittingPatternModal({
                 </div>
               }
             />
+
+            {showLinkedSupplies && inventoryCollections.length ? (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/50 p-4">
+                <WipLinkedSupplies
+                  supabase={createBrowserClientInstance()}
+                  supplies={linkedSupplies}
+                  onSuppliesChange={setLinkedSupplies}
+                  inventoryCollections={inventoryCollections}
+                  inventoryItems={inventoryItems}
+                  onInventoryItemsChange={onInventoryItemsChange}
+                  onAddInventoryItem={onAddInventoryItem}
+                  compact
+                />
+              </div>
+            ) : null}
 
             <label className="flex flex-col gap-1.5">
               <span className={formLabelClass}>Project notes</span>

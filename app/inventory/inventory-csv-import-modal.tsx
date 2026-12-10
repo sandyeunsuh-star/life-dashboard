@@ -62,17 +62,17 @@ export function InventoryCsvImportModal({
     return rows.flatMap((row) => {
       const name = nameHeader ? row[nameHeader]?.trim() : "";
       if (!name) return [];
-      const mapped: {
-        name: string;
-        status: InventoryStatus;
-        image_url: string | null;
-        tags: string[];
-        notes: string | null;
-        custom_fields: Record<string, string>;
-      } = {
+      const mapped: Omit<
+        InventoryItem,
+        "id" | "user_id" | "collection_id" | "created_at" | "updated_at"
+      > = {
         name,
         status: "owned",
+        quantity: 1,
+        has_scraps: false,
+        scrap_note: null,
         image_url: null,
+        color_hex: null,
         tags: [],
         notes: null,
         custom_fields: {},

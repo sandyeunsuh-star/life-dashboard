@@ -15,6 +15,11 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import { InventoryCsvImportModal } from "@/app/inventory/inventory-csv-import-modal";
 import { InventoryItemModal } from "@/app/inventory/inventory-item-modal";
+import {
+  InventoryQuantityPill,
+  InventoryScrapsBadge,
+} from "@/components/inventory/inventory-quantity-badges";
+import { InventoryItemThumbnail } from "@/components/inventory/inventory-item-thumbnail";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import {
@@ -315,12 +320,21 @@ export function InventoryDashboard({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredItems.map((item) => (
                 <article key={item.id} onClick={() => setItemModal(item)} className="cursor-pointer overflow-hidden rounded-xl border border-zinc-200 bg-white transition hover:border-zinc-300 hover:shadow-sm">
-                  {item.image_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.image_url} alt="" loading="lazy" className="h-44 w-full bg-zinc-100 object-cover" />
-                  ) : <div className="flex h-24 items-center justify-center bg-zinc-50 text-zinc-300"><Archive className="size-6" /></div>}
+                  <InventoryItemThumbnail
+                    item={item}
+                    placeholderIcon={activeCollection.icon}
+                    className="h-44 w-full bg-zinc-100"
+                    imageClassName="h-44 w-full"
+                  />
                   <div className="p-4">
-                    <div className="flex items-start justify-between gap-2"><h2 className="min-w-0 break-words text-sm font-semibold text-zinc-900">{item.name}</h2><StatusBadge status={item.status} /></div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="min-w-0 break-words text-sm font-semibold text-zinc-900">{item.name}</h2>
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                        <InventoryQuantityPill item={item} />
+                        <InventoryScrapsBadge item={item} />
+                        <StatusBadge status={item.status} />
+                      </div>
+                    </div>
                     {item.tags.length ? <div className="mt-2 flex flex-wrap gap-1.5">{item.tags.map((tag) => <span key={tag} className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] text-zinc-600">{tag}</span>)}</div> : null}
                     {activeCollection.custom_field_defs.some((field) => item.custom_fields[field.id]) ? <div className="mt-2 flex flex-wrap gap-1.5">{activeCollection.custom_field_defs.filter((field) => item.custom_fields[field.id]).map((field) => <span key={field.id} className="rounded-md bg-zinc-100 px-2 py-1 text-[10px] text-zinc-600">{field.label}: <span className="font-medium text-zinc-800">{item.custom_fields[field.id]}</span></span>)}</div> : null}
                     {item.notes ? <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-zinc-500">{item.notes}</p> : null}
@@ -331,10 +345,26 @@ export function InventoryDashboard({
           ) : (
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
               <table className="w-full min-w-[700px] text-left text-sm">
-                <thead className="bg-zinc-50 text-[11px] font-medium uppercase tracking-wide text-zinc-500"><tr><th className="px-3 py-3">Name</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Tags</th>{activeCollection.custom_field_defs.map((field) => <th key={field.id} className="px-3 py-3">{field.label}</th>)}<th className="px-3 py-3">Notes</th></tr></thead>
+                <thead className="bg-zinc-50 text-[11px] font-medium uppercase tracking-wide text-zinc-500"><tr><th className="w-12 px-3 py-3" /><th className="px-3 py-3">Name</th><th className="px-3 py-3">Qty</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Tags</th>{activeCollection.custom_field_defs.map((field) => <th key={field.id} className="px-3 py-3">{field.label}</th>)}<th className="px-3 py-3">Notes</th></tr></thead>
                 <tbody className="divide-y divide-zinc-100">
                   {filteredItems.map((item) => <tr key={item.id} onClick={() => setItemModal(item)} className="cursor-pointer hover:bg-zinc-50">
+                    <td className="px-3 py-3">
+                      <InventoryItemThumbnail
+                        item={item}
+                        placeholderIcon={activeCollection.icon}
+                        className="size-10 shrink-0 overflow-hidden rounded-lg"
+                        imageClassName="size-10"
+                      />
+                    </td>
                     <td className="max-w-64 px-3 py-3 font-medium text-zinc-900">{item.name}</td>
+                    <td className="px-3 py-3 text-xs tabular-nums text-zinc-700">
+                      {item.status === "wishlist" ? "—" : (
+                        <span className="inline-flex items-center gap-1">
+                          {item.quantity}
+                          <InventoryScrapsBadge item={item} />
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-3"><StatusBadge status={item.status} /></td>
                     <td className="max-w-48 px-3 py-3 text-xs text-zinc-600">{item.tags.join(", ") || "—"}</td>
                     {activeCollection.custom_field_defs.map((field) => <td key={field.id} className="max-w-40 px-3 py-3 text-xs text-zinc-600">{item.custom_fields[field.id] || "—"}</td>)}

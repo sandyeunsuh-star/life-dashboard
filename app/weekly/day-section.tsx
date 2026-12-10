@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, ChevronDown } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   WeeklyAnytimeClaimBadge,
@@ -18,7 +18,7 @@ import {
 import { formatWeekDayDate } from "@/lib/weekly/dates";
 import type { TidyTask } from "@/lib/supabase/types/tidy";
 import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
-import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
+import { WeeklyTaskCategoryPopover } from "@/app/weekly/weekly-task-category-popover";
 
 type DaySectionProps = {
   day: DayKey;
@@ -27,7 +27,6 @@ type DaySectionProps = {
   tasks: WeeklyTask[];
   tidyTasksById: Record<string, TidyTask>;
   categories: TidyCategory[];
-  onCategoriesChange: (categories: TidyCategory[]) => void;
   onCategoryChange: (task: WeeklyTask, categoryId: string, category?: TidyCategory) => void;
   onChange: (nextTasks: WeeklyTask[]) => void;
   onToggleTask: (task: WeeklyTask, checked: boolean) => Promise<void>;
@@ -45,7 +44,6 @@ export function DaySection({
   tasks,
   tidyTasksById,
   categories,
-  onCategoriesChange,
   onCategoryChange,
   onChange,
   onToggleTask,
@@ -56,7 +54,20 @@ export function DaySection({
   onToggleCollapsed,
 }: DaySectionProps) {
   const addInputRef = useRef<HTMLInputElement>(null);
-  const [isOpen, setIsOpen] = useState(true);
+  const [newTaskCategoryId, setNewTaskCategoryId] = useState(
+    () => categories[0]?.id ?? "",
+  );
+  const [newTaskPoints, setNewTaskPoints] = useState(0);
+
+  useEffect(() => {
+    if (!categories.length) {
+      setNewTaskCategoryId("");
+      return;
+    }
+    if (!categories.some((category) => category.id === newTaskCategoryId)) {
+      setNewTaskCategoryId(categories[0]!.id);
+    }
+  }, [categories, newTaskCategoryId]);
 
   const updateTask = useCallback(
     (id: string, patch: Partial<WeeklyTask>) => {
@@ -112,8 +123,8 @@ export function DaySection({
         id: crypto.randomUUID(),
         text,
         checked: false,
-        points: 0,
-        category_id: categories[0]?.id,
+        points: newTaskPoints > 0 ? newTaskPoints : undefined,
+        category_id: newTaskCategoryId || categories[0]?.id,
       },
     ]);
     input.value = "";
@@ -123,9 +134,15 @@ export function DaySection({
   const totalCount = tasks.length;
   const allDone = totalCount > 0 && doneCount === totalCount;
 
+  const sectionSurfaceClass = isToday
+    ? "border-zinc-300 bg-white shadow-xs"
+    : collapsed && allDone
+      ? "border-zinc-200/80 bg-zinc-50/80"
+      : "border-zinc-200 bg-white shadow-sm";
+
   return (
     <section
-      className={`rounded-xl border border-zinc-200 bg-white shadow-sm ${
+      className={`rounded-xl border ${sectionSurfaceClass} ${
         collapsed ? "p-3.5" : "p-4"
       }`}
     >
@@ -141,11 +158,11 @@ export function DaySection({
               collapsed ? "-rotate-90" : ""
             }`}
           />
-          <h3 className="truncate text-xs font-semibold tracking-widest text-zinc-500">
+          <h3 className="truncate text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
             {DAY_LABELS[day]} {formatWeekDayDate(weekStart, day)}
           </h3>
           {isToday ? (
-            <span className="shrink-0 rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+            <span className="shrink-0 rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-white">
               Today
             </span>
           ) : null}
@@ -180,7 +197,6 @@ export function DaySection({
                   categories={categories}
                   categoryId={task.category_id ?? tidy?.category_id ?? categories[0]?.id ?? ""}
                   onCategoryChange={(categoryId, category) => onCategoryChange(task, categoryId, category)}
-                  onCategoriesChange={onCategoriesChange}
                   onToggle={(checked) => void onToggleTask(task, checked)}
                   onAnytimeClaim={
                     isAnytimeLinked
@@ -206,13 +222,32 @@ export function DaySection({
             })}
           </ul>
 
-          <form onSubmit={handleAddSubmit} className="mt-2">
+          <form
+            onSubmit={handleAddSubmit}
+            className="mt-2 flex min-w-0 items-center gap-1.5"
+          >
+            {newTaskCategoryId ? (
+              <WeeklyTaskCategoryPopover
+                categories={categories}
+                value={newTaskCategoryId}
+                onChange={(categoryId) => setNewTaskCategoryId(categoryId)}
+              />
+            ) : null}
             <input
               ref={addInputRef}
               type="text"
               placeholder="Add task…"
-              className="w-full border-0 bg-transparent py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none"
+              className="min-w-0 flex-1 border-0 bg-transparent py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none"
             />
+            <div className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
+              {newTaskPoints > 0 ? (
+                <WeeklyTaskPointsBadge points={newTaskPoints} />
+              ) : null}
+              <WeeklyTaskPointsPicker
+                value={newTaskPoints}
+                onChange={setNewTaskPoints}
+              />
+            </div>
           </form>
         </>
       )}
@@ -227,7 +262,6 @@ type TaskRowProps = {
   categories: TidyCategory[];
   categoryId: string;
   onCategoryChange: (categoryId: string, category?: TidyCategory) => void;
-  onCategoriesChange: (categories: TidyCategory[]) => void;
   onToggle: (checked: boolean) => void;
   onAnytimeClaim?: () => void;
   onTextChange: (text: string) => void;
@@ -245,7 +279,6 @@ function TaskRow({
   categories,
   categoryId,
   onCategoryChange,
-  onCategoriesChange,
   onToggle,
   onAnytimeClaim,
   onTextChange,
@@ -260,12 +293,12 @@ function TaskRow({
   const showPointsBadge = points > 0 && !isAnytimeLinked;
 
   return (
-    <li className="group flex items-start gap-2 rounded-lg px-1 py-0.5 hover:bg-zinc-50/80">
+    <li className="group flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-0.5 hover:bg-zinc-50/80">
       {isAnytimeLinked ? (
         <button
           type="button"
           onClick={onAnytimeClaim}
-          className="mt-1 shrink-0 rounded-md border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-900 hover:bg-white"
+          className="shrink-0 rounded-md border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-900 hover:bg-white"
           title="Claim another"
         >
           +1
@@ -274,7 +307,7 @@ function TaskRow({
         <button
           type="button"
           onClick={() => onToggle(!task.checked)}
-          className={`mt-1.5 flex size-4 shrink-0 items-center justify-center rounded-full border transition ${
+          className={`flex size-4 shrink-0 items-center justify-center rounded-full border transition ${
             task.checked
               ? "border-zinc-900 bg-zinc-900"
               : "border-zinc-300 bg-white hover:border-zinc-400"
@@ -286,56 +319,42 @@ function TaskRow({
           ) : null}
         </button>
       )}
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        <input
-          ref={inputRef}
-          type="text"
-          value={task.text}
-          onChange={(e) => onTextChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              const newId = onEnterBelow();
-              window.requestAnimationFrame(() => {
-                const row = document.querySelector<HTMLInputElement>(
-                  `[data-task-id="${newId}"]`,
-                );
-                row?.focus();
-              });
-            } else if (
-              e.key === "Backspace" &&
-              task.text === "" &&
-              !task.checked
-            ) {
-              e.preventDefault();
-              onRemove();
-            }
-          }}
-          data-task-id={task.id}
-          className={`min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-zinc-900 outline-none ${
-            task.checked ? "text-zinc-400 line-through" : ""
-          }`}
-        />
-        {showPointsBadge ? <WeeklyTaskPointsBadge points={points} /> : null}
-        <TidyCategorySelector
+      {categoryId ? (
+        <WeeklyTaskCategoryPopover
           categories={categories}
           value={categoryId}
           onChange={onCategoryChange}
-          onCategoriesChange={onCategoriesChange}
         />
-        {isAnytimeLinked ? (
-          <>
-            <WeeklyTaskPointsBadge points={points} />
-            <WeeklyAnytimeClaimBadge count={claimCount} />
-          </>
-        ) : null}
-        {!task.tidy_task_id ? (
-          <WeeklyTaskPointsPicker
-            value={points}
-            onChange={onPointsChange}
-          />
-        ) : null}
-      </div>
+      ) : null}
+      <input
+        ref={inputRef}
+        type="text"
+        value={task.text}
+        onChange={(e) => onTextChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const newId = onEnterBelow();
+            window.requestAnimationFrame(() => {
+              const row = document.querySelector<HTMLInputElement>(
+                `[data-task-id="${newId}"]`,
+              );
+              row?.focus();
+            });
+          } else if (
+            e.key === "Backspace" &&
+            task.text === "" &&
+            !task.checked
+          ) {
+            e.preventDefault();
+            onRemove();
+          }
+        }}
+        data-task-id={task.id}
+        className={`min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-zinc-900 outline-none ${
+          task.checked ? "text-zinc-400 line-through" : ""
+        }`}
+      />
       {onMoveToTomorrow ? (
         <button
           type="button"
@@ -346,6 +365,18 @@ function TaskRow({
           <ArrowRight className="size-3" aria-hidden />
         </button>
       ) : null}
+      {!task.tidy_task_id ? (
+        <WeeklyTaskPointsPicker value={points} onChange={onPointsChange} />
+      ) : null}
+      <div className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
+        {showPointsBadge ? <WeeklyTaskPointsBadge points={points} /> : null}
+        {isAnytimeLinked ? (
+          <>
+            <WeeklyTaskPointsBadge points={points} />
+            <WeeklyAnytimeClaimBadge count={claimCount} />
+          </>
+        ) : null}
+      </div>
     </li>
   );
 }

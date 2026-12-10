@@ -39,6 +39,7 @@ type TidyRewardShopCardProps = {
   onRemove: () => void;
   removing?: boolean;
   redeemDisabled?: boolean;
+  redeeming?: boolean;
 };
 
 export function TidyRewardShopCard({
@@ -51,6 +52,7 @@ export function TidyRewardShopCard({
   onRemove,
   removing,
   redeemDisabled,
+  redeeming,
 }: TidyRewardShopCardProps) {
   const linked = rewardIsLinkedToSource(reward);
   const sourceKind = tidyRewardSourceKind(reward);
@@ -125,7 +127,7 @@ export function TidyRewardShopCard({
           onClick={onRedeem}
           className="h-9 min-w-0 flex-1 rounded-lg bg-zinc-900 text-sm font-medium text-white disabled:opacity-40"
         >
-          Redeem
+          {redeeming ? "Redeeming…" : "Redeem"}
         </button>
         {!linked ? (
           <button

@@ -367,32 +367,37 @@ export function WeeklyDashboard({
   );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <TidyGuildProgressStrip refreshToken={tidyProgressRefresh} />
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={goOlder}
-              disabled={!canGoOlder}
-              className="inline-flex size-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
-              aria-label="Previous week"
-            >
-              <ChevronLeft className="size-4" />
-            </button>
-            <h1 className="text-lg font-semibold tracking-tight text-zinc-900">
-              {formatWeekRange(plan.week_start)}
-            </h1>
-            <button
-              type="button"
-              onClick={goNewer}
-              disabled={!canGoNewer}
-              className="inline-flex size-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
-              aria-label="Next week"
-            >
-              <ChevronRight className="size-4" />
-            </button>
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-mono text-[10px] tracking-[0.2em] text-zinc-500 uppercase">
+              Daily rhythm · Planner
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={goOlder}
+                disabled={!canGoOlder}
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                aria-label="Previous week"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+              <h1 className="font-serif text-3xl font-medium tracking-tight text-zinc-900 sm:text-4xl">
+                {formatWeekRange(plan.week_start)}
+              </h1>
+              <button
+                type="button"
+                onClick={goNewer}
+                disabled={!canGoNewer}
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                aria-label="Next week"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -459,40 +464,42 @@ export function WeeklyDashboard({
         <CurrentsWhisperNudge currentYm={currentsCurrentYm} />
       ) : null}
 
-      <ShipmentsCard
-        shipments={shipments}
-        onCreate={async (payload) => {
-          const { data, error } = await createShipment(supabase, payload);
-          if (error) throw error;
-          if (data) setShipments((s) => [data, ...s]);
-        }}
-        onUpdate={async (id, patch) => {
-          const { data, error } = await updateShipment(supabase, id, {
-            label: patch.label,
-            status: patch.status as ShipmentStatus | undefined,
-            tracking_number: patch.tracking_number,
-            tracking_url: patch.tracking_url,
-            notes: patch.notes,
-            is_delivered: patch.is_delivered,
-          });
-          if (error) throw error;
-          if (data) {
-            setShipments((list) =>
-              list.map((s) => (s.id === id ? data : s)),
-            );
-          }
-        }}
-        onDelete={async (id) => {
-          const { error } = await deleteShipment(supabase, id);
-          if (error) throw error;
-          setShipments((list) => list.filter((s) => s.id !== id));
-        }}
-      />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <ShipmentsCard
+          shipments={shipments}
+          onCreate={async (payload) => {
+            const { data, error } = await createShipment(supabase, payload);
+            if (error) throw error;
+            if (data) setShipments((s) => [data, ...s]);
+          }}
+          onUpdate={async (id, patch) => {
+            const { data, error } = await updateShipment(supabase, id, {
+              label: patch.label,
+              status: patch.status as ShipmentStatus | undefined,
+              tracking_number: patch.tracking_number,
+              tracking_url: patch.tracking_url,
+              notes: patch.notes,
+              is_delivered: patch.is_delivered,
+            });
+            if (error) throw error;
+            if (data) {
+              setShipments((list) =>
+                list.map((s) => (s.id === id ? data : s)),
+              );
+            }
+          }}
+          onDelete={async (id) => {
+            const { error } = await deleteShipment(supabase, id);
+            if (error) throw error;
+            setShipments((list) => list.filter((s) => s.id !== id));
+          }}
+        />
 
-      <VaultTemperatureWidget
-        initialPaused={initialVaultPaused}
-        totalPausedCount={vaultPausedCount}
-      />
+        <VaultTemperatureWidget
+          initialPaused={initialVaultPaused}
+          totalPausedCount={vaultPausedCount}
+        />
+      </div>
 
       <GratitudeMiniWidget />
 
@@ -506,7 +513,6 @@ export function WeeklyDashboard({
             tasks={days[day] ?? []}
             tidyTasksById={tidyTasksById}
             categories={categories}
-            onCategoriesChange={setCategories}
             onCategoryChange={(task, categoryId, category) => void handleWeeklyCategoryChange(task, categoryId, category)}
             onChange={(tasks) => setDayTasks(day, tasks)}
             onToggleTask={async (task, checked) => {

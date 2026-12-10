@@ -36,14 +36,21 @@ export function TidyIconBadge({
 }: {
   iconKey: string;
   colorToken: TidyCategoryColor;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
 }) {
-  const isSmall = size === "sm";
+  const sizeClass =
+    size === "xs"
+      ? "size-6 text-xs"
+      : size === "sm"
+        ? "size-7 text-sm"
+        : "size-9 text-base";
+  const iconClass =
+    size === "xs" ? "size-3" : size === "sm" ? "size-3.5" : "size-4";
   const emoji = iconKey.startsWith("emoji:") ? iconKey.slice(6) : null;
   const Icon = emoji ? null : tidyLucideIcon(iconKey) ?? tidyLucideIcon("sparkles");
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-full border ${colorClasses(colorToken)} ${isSmall ? "size-7 text-sm" : "size-9 text-base"}`}>
-      {emoji ? emoji : Icon ? createElement(Icon, { className: isSmall ? "size-3.5" : "size-4", "aria-hidden": true }) : null}
+    <span className={`inline-flex shrink-0 items-center justify-center rounded-full border ${colorClasses(colorToken)} ${sizeClass}`}>
+      {emoji ? emoji : Icon ? createElement(Icon, { className: iconClass, "aria-hidden": true }) : null}
     </span>
   );
 }
@@ -61,7 +68,13 @@ export function TidyIconPicker({
   const filteredGroups = useMemo(() => {
     const query = search.trim().toLowerCase();
     return TIDY_ICON_CATALOG
-      .filter((entry) => !query || `${entry.name} ${entry.key} ${entry.group}`.toLowerCase().includes(query))
+      .filter(
+        (entry) =>
+          !query ||
+          `${entry.name} ${entry.key} ${entry.group} ${entry.keywords ?? ""}`
+            .toLowerCase()
+            .includes(query),
+      )
       .reduce<{ label: string; entries: typeof TIDY_ICON_CATALOG }[]>((groups, entry) => {
         let group = groups.find((candidate) => candidate.label === entry.group);
         if (!group) {

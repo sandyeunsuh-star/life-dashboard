@@ -4,6 +4,12 @@ import { Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { createBrowserClientInstance } from "@/lib/supabase/client";
+import { saveInventoryItem } from "@/lib/supabase/queries/inventory";
+import type {
+  InventoryCollection,
+  InventoryItem,
+  InventoryItemInput,
+} from "@/lib/supabase/types/inventory";
 import {
   fetchPatternRewardLinks,
   type PatternRewardLink,
@@ -30,11 +36,15 @@ import {
 type KnittingCornerDashboardProps = {
   initialPatterns: KnittingPatternRow[];
   designerSuggestions: string[];
+  initialInventoryCollections: InventoryCollection[];
+  initialInventoryItems: InventoryItem[];
 };
 
 export function KnittingCornerDashboard({
   initialPatterns,
   designerSuggestions: initialDesigners,
+  initialInventoryCollections,
+  initialInventoryItems,
 }: KnittingCornerDashboardProps) {
   const [patterns, setPatterns] =
     useState<KnittingPatternRow[]>(initialPatterns);
@@ -48,6 +58,9 @@ export function KnittingCornerDashboard({
   const [rewardLinks, setRewardLinks] = useState<
     Record<string, PatternRewardLink>
   >({});
+  const [inventoryCollections] = useState(initialInventoryCollections);
+  const [inventoryItems, setInventoryItems] = useState(initialInventoryItems);
+  const supabase = createBrowserClientInstance();
 
   const wishlistPatterns = useMemo(
     () => patterns.filter((p) => p.is_wishlist),
@@ -213,6 +226,17 @@ export function KnittingCornerDashboard({
         pattern={editing}
         defaultIsWishlist={section === "wishlist"}
         designerSuggestions={designerSuggestions}
+        inventoryCollections={inventoryCollections}
+        inventoryItems={inventoryItems}
+        onInventoryItemsChange={setInventoryItems}
+        onAddInventoryItem={async (input: InventoryItemInput) => {
+          const result = await saveInventoryItem(supabase, input);
+          if (result.error || !result.data) {
+            throw result.error ?? new Error("Could not add inventory item.");
+          }
+          setInventoryItems((current) => [...current, result.data!]);
+          return result.data;
+        }}
         onClose={closeModal}
         onSaved={onSavedWithDesigners}
         onDeleted={handleDeleted}

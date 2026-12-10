@@ -71,12 +71,14 @@ export function VaultTemperatureWidget({
 
   if (!hasActive) {
     return (
-      <p className="text-center text-xs text-zinc-500">
-        <Link href="/vault" className="font-medium text-zinc-700 underline-offset-2 hover:underline">
-          Open The Vault
-        </Link>{" "}
-        to park impulse buys
-      </p>
+      <section className="flex h-full min-h-[3rem] items-center justify-center rounded-xl border border-dashed border-zinc-200/90 bg-zinc-50/50 px-4 py-3">
+        <p className="text-center text-xs text-zinc-500">
+          <Link href="/vault" className="font-medium text-zinc-700 underline-offset-2 hover:underline">
+            Open The Vault
+          </Link>{" "}
+          to park impulse buys
+        </p>
+      </section>
     );
   }
 
@@ -84,18 +86,22 @@ export function VaultTemperatureWidget({
 
   return (
     <>
-      <section className="rounded-xl border border-zinc-200 bg-white shadow-sm">
+      <section className="h-full rounded-xl border border-zinc-200 bg-white shadow-sm">
         <button
           type="button"
           onClick={toggleCollapsed}
-          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-zinc-50/80"
+          aria-expanded={!collapsed}
         >
-          <span className="text-xs font-semibold uppercase tracking-wide text-zinc-900">
-            Vault temperature check ({totalPausedCount})
+          <span className="inline-flex items-center gap-2">
+            <ChevronDown
+              className={`size-4 shrink-0 text-zinc-400 transition ${collapsed ? "-rotate-90" : ""}`}
+              aria-hidden
+            />
+            <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+              Vault temperature check ({totalPausedCount})
+            </span>
           </span>
-          <ChevronDown
-            className={`size-4 shrink-0 text-zinc-600 transition ${collapsed ? "" : "rotate-180"}`}
-          />
         </button>
         {!collapsed ? (
           <ul className="space-y-3 border-t border-zinc-100 px-4 py-3">
