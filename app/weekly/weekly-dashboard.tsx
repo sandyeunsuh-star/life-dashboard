@@ -51,6 +51,8 @@ import { TidyGuildProgressStrip } from "./tidy-guild-progress-strip";
 import { CurrentsWhisperNudge } from "./currents-whisper-nudge";
 import { GratitudeMiniWidget } from "./gratitude-mini-widget";
 import { TemplateModal } from "./template-modal";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
+import { syncTidyPointLogCategory, syncTidyTaskCategory } from "@/lib/supabase/queries/tidy-categories";
 
 type WeeklyDashboardProps = {
   initialPlan: WeeklyPlanRow;
@@ -60,9 +62,31 @@ type WeeklyDashboardProps = {
   initialVaultPaused: VaultItem[];
   vaultPausedCount: number;
   initialTidyTasks: TidyTask[];
+  initialCategories: TidyCategory[];
   currentsCurrentYm?: string;
   showCurrentsNudge?: boolean;
 };
+
+function addWeeklyCategoryDefaults(
+  days: WeeklyDays,
+  categories: TidyCategory[],
+  tidyTasks: TidyTask[],
+): WeeklyDays {
+  const defaultCategoryId = categories[0]?.id;
+  const tidyTasksById = new Map(tidyTasks.map((task) => [task.id, task]));
+  const next = { ...days };
+  for (const day of DAY_KEYS) {
+    next[day] = (days[day] ?? []).map((task) => {
+      if (task.category_id) return task;
+      const linkedCategoryId = task.tidy_task_id
+        ? tidyTasksById.get(task.tidy_task_id)?.category_id
+        : null;
+      const categoryId = linkedCategoryId ?? defaultCategoryId;
+      return categoryId ? { ...task, category_id: categoryId } : task;
+    });
+  }
+  return next;
+}
 
 export function WeeklyDashboard({
   initialPlan,
@@ -72,6 +96,7 @@ export function WeeklyDashboard({
   initialVaultPaused,
   vaultPausedCount,
   initialTidyTasks,
+  initialCategories,
   currentsCurrentYm,
   showCurrentsNudge = false,
 }: WeeklyDashboardProps) {
@@ -79,7 +104,9 @@ export function WeeklyDashboard({
   const supabase = createBrowserClientInstance();
 
   const [plan, setPlan] = useState(initialPlan);
-  const [days, setDays] = useState<WeeklyDays>(initialPlan.days);
+  const [days, setDays] = useState<WeeklyDays>(() =>
+    addWeeklyCategoryDefaults(initialPlan.days, initialCategories, initialTidyTasks),
+  );
   const [quickCopy, setQuickCopy] = useState<QuickCopySettings>(
     settings.quick_copy,
   );
@@ -87,6 +114,8 @@ export function WeeklyDashboard({
     settings.recurring_template,
   );
   const [shipments, setShipments] = useState(initialShipments);
+  const [categories, setCategories] = useState(initialCategories);
+  const [tidyTasks, setTidyTasks] = useState(initialTidyTasks);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [nextWeekOpen, setNextWeekOpen] = useState(false);
   const [rollOver, setRollOver] = useState(true);
@@ -100,11 +129,11 @@ export function WeeklyDashboard({
 
   const tidyTasksById = useMemo(() => {
     const map: Record<string, TidyTask> = {};
-    for (const t of initialTidyTasks) {
+    for (const t of tidyTasks) {
       map[t.id] = t;
     }
     return map;
-  }, [initialTidyTasks]);
+  }, [tidyTasks]);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const daysRef = useRef(days);
@@ -113,7 +142,7 @@ export function WeeklyDashboard({
 
   useEffect(() => {
     setPlan(initialPlan);
-    setDays(initialPlan.days);
+    setDays(addWeeklyCategoryDefaults(initialPlan.days, initialCategories, initialTidyTasks));
 
     const now = new Date();
     const todayKey = toDateString(now);
@@ -126,7 +155,7 @@ export function WeeklyDashboard({
       nextCollapsed[day] = activeWeek && dayKey < todayKey;
     });
     setCollapsedDays(nextCollapsed);
-  }, [initialPlan]);
+  }, [initialCategories, initialPlan, initialTidyTasks]);
 
   const persistDays = useCallback(
     (nextDays: WeeklyDays) => {
@@ -186,6 +215,45 @@ export function WeeklyDashboard({
     setToast(message);
     window.setTimeout(() => setToast(null), 3600);
   }, []);
+
+  const handleWeeklyCategoryChange = useCallback(
+    async (task: WeeklyTask, categoryId: string, selectedCategory?: TidyCategory) => {
+      const category = selectedCategory ?? categories.find((entry) => entry.id === categoryId);
+      if (!category) {
+        showTidyToast("Choose a valid icon category.");
+        return;
+      }
+      const result = task.tidy_task_id
+        ? await syncTidyTaskCategory(supabase, task.tidy_task_id, category.id, task.text)
+        : await syncTidyPointLogCategory(supabase, {
+            category,
+            taskTitle: task.text,
+            weeklyTaskId: task.id,
+          });
+      if (result.error) {
+        console.error("[weekly] category history sync failed:", formatSupabaseError(result.error));
+        showTidyToast("Could not update this task category.");
+        return;
+      }
+      const nextDays = { ...daysRef.current };
+      for (const day of DAY_KEYS) {
+        nextDays[day] = (nextDays[day] ?? []).map((entry) =>
+          entry.id === task.id ? { ...entry, category_id: category.id } : entry,
+        );
+      }
+      persistDays(nextDays);
+      if (task.tidy_task_id) {
+        setTidyTasks((current) =>
+          current.map((entry) => entry.id === task.tidy_task_id
+            ? { ...entry, category_id: category.id, icon_key: category.icon_key }
+            : entry),
+        );
+      }
+      showTidyToast(`Updated “${task.text}” category`);
+      setTidyProgressRefresh((count) => count + 1);
+    },
+    [categories, persistDays, showTidyToast, supabase],
+  );
 
   useEffect(() => {
     if (backfilledRef.current) return;
@@ -437,6 +505,9 @@ export function WeeklyDashboard({
             isToday={todayKey === day}
             tasks={days[day] ?? []}
             tidyTasksById={tidyTasksById}
+            categories={categories}
+            onCategoriesChange={setCategories}
+            onCategoryChange={(task, categoryId, category) => void handleWeeklyCategoryChange(task, categoryId, category)}
             onChange={(tasks) => setDayTasks(day, tasks)}
             onToggleTask={async (task, checked) => {
               await handleToggleTask(day, task, checked);

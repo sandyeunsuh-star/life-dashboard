@@ -13,7 +13,9 @@ import type {
   ApothecaryBlendRow,
   ApothecaryBulkUpdatePatch,
   ApothecaryCsvImportRow,
+  ApothecaryDiffuseLog,
   ApothecaryOilInput,
+  ApothecaryOilDiffuseStats,
   ApothecaryOilRow,
   ApothecarySnapshot,
 } from "@/lib/supabase/types/apothecary";
@@ -22,6 +24,8 @@ const OIL_SELECT =
   "id, user_id, name, brand, status, ownership_status, note_tier, sets, set_name, moods, mood, scent_types, scent_type, bottle_size, catalog_number, set_count, image_url, is_running_low, aroma_notes, created_at, updated_at";
 const BLEND_SELECT =
   "id, user_id, title, recipe, is_active_diffuser, is_saved_formula, created_at, updated_at";
+const DIFFUSE_LOG_SELECT =
+  "id, user_id, blend_id, title, oil_ids, recipe, diffused_at";
 
 function normalizeTextList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -96,6 +100,39 @@ function normalizeBlend(row: Record<string, unknown>): ApothecaryBlendRow {
   };
 }
 
+function normalizeDiffuseLog(row: Record<string, unknown>): ApothecaryDiffuseLog {
+  return {
+    id: row.id as string,
+    user_id: row.user_id as string,
+    blend_id: typeof row.blend_id === "string" ? row.blend_id : null,
+    title: row.title as string,
+    oil_ids: normalizeTextList(row.oil_ids),
+    recipe: normalizeRecipe(row.recipe),
+    diffused_at: row.diffused_at as string,
+  };
+}
+
+async function fetchApothecaryDiffuseLogs(
+  supabase: SupabaseClient,
+  userId: string,
+) {
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("apothecary_diffuse_logs")
+      .select(DIFFUSE_LOG_SELECT)
+      .eq("user_id", userId)
+      .order("diffused_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) return { data: null, error };
+    const page = (data ?? []) as Record<string, unknown>[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return { data: rows.map(normalizeDiffuseLog), error: null };
+}
+
 export async function fetchApothecarySnapshot(
   supabase: SupabaseClient,
 ): Promise<{
@@ -106,7 +143,7 @@ export async function fetchApothecarySnapshot(
   if (authError || !user) return { data: null, error: authError };
 
   const todayDate = todayLocalDateIso();
-  const [oilsResult, blendsResult, ritualResult] = await Promise.all([
+  const [oilsResult, blendsResult, ritualResult, diffuseLogsResult] = await Promise.all([
     supabase
       .from("apothecary_oils")
       .select(OIL_SELECT)
@@ -124,12 +161,47 @@ export async function fetchApothecarySnapshot(
       .eq("kind", "apothecary")
       .eq("apothecary_ritual_date", todayDate)
       .maybeSingle(),
+    fetchApothecaryDiffuseLogs(supabase, user.id),
   ]);
 
-  const error = oilsResult.error ?? blendsResult.error ?? ritualResult.error;
+  const error =
+    oilsResult.error ??
+    blendsResult.error ??
+    ritualResult.error ??
+    diffuseLogsResult.error;
   if (error) {
     logSupabaseError("fetchApothecarySnapshot", error);
     return { data: null, error };
+  }
+
+  const diffuseLogs = diffuseLogsResult.data ?? [];
+  const oilDiffuseStats: Record<string, ApothecaryOilDiffuseStats> = {};
+  const blendDiffuseCounts: Record<string, number> = {};
+  for (const oil of oilsResult.data ?? []) {
+    oilDiffuseStats[oil.id as string] = {
+      diffuseCount: 0,
+      lastDiffusedAt: null,
+    };
+  }
+  for (const log of diffuseLogs) {
+    if (log.blend_id) {
+      blendDiffuseCounts[log.blend_id] =
+        (blendDiffuseCounts[log.blend_id] ?? 0) + 1;
+    }
+    for (const oilId of new Set(log.oil_ids)) {
+      const stats = oilDiffuseStats[oilId] ?? {
+        diffuseCount: 0,
+        lastDiffusedAt: null,
+      };
+      stats.diffuseCount += 1;
+      if (
+        !stats.lastDiffusedAt ||
+        Date.parse(log.diffused_at) > Date.parse(stats.lastDiffusedAt)
+      ) {
+        stats.lastDiffusedAt = log.diffused_at;
+      }
+      oilDiffuseStats[oilId] = stats;
+    }
   }
 
   return {
@@ -140,6 +212,9 @@ export async function fetchApothecarySnapshot(
       blends: (blendsResult.data ?? []).map((row) =>
         normalizeBlend(row as Record<string, unknown>),
       ),
+      oilDiffuseStats,
+      blendDiffuseCounts,
+      recentDiffuseLogs: diffuseLogs.slice(0, 10),
       ritualLoggedToday: Boolean(ritualResult.data),
       todayDate,
     },
@@ -478,6 +553,7 @@ export async function saveApothecaryBlend(
   ) {
     return {
       data: null,
+      diffuseLog: null,
       error: { message: "Add a blend name and 1–3 valid oils.", code: "validation_error" } as PostgrestError,
     };
   }
@@ -488,7 +564,9 @@ export async function saveApothecaryBlend(
     note_tier: item.note_tier.toLowerCase() as ApothecaryBlendOil["note_tier"],
   }));
   const { user, error: authError } = await requireAuthUser(supabase);
-  if (authError || !user) return { data: null, error: authError };
+  if (authError || !user) {
+    return { data: null, diffuseLog: null, error: authError };
+  }
 
   const { data: blendId, error: saveError } = await supabase.rpc(
     "save_apothecary_blend",
@@ -502,12 +580,39 @@ export async function saveApothecaryBlend(
   );
   if (saveError) {
     logSupabaseError("saveApothecaryBlend", saveError);
-    return { data: null, error: saveError };
+    return { data: null, diffuseLog: null, error: saveError };
   }
   if (typeof blendId !== "string") {
     const error = { message: "The saved blend could not be loaded." } as PostgrestError;
-    return { data: null, error };
+    return { data: null, diffuseLog: null, error };
   }
+
+  let diffuseLog: ApothecaryDiffuseLog | null = null;
+  let diffuseLogError: PostgrestError | null = null;
+  if (input.setActive) {
+    const diffusedAt = new Date().toISOString();
+    const { data: diffuseLogData, error: diffuseLogInsertError } = await supabase
+      .from("apothecary_diffuse_logs")
+      .insert({
+        user_id: user.id,
+        blend_id: blendId,
+        title,
+        oil_ids: recipe.map((item) => item.oil_id),
+        recipe,
+        diffused_at: diffusedAt,
+      })
+      .select(DIFFUSE_LOG_SELECT)
+      .single();
+    if (diffuseLogInsertError) {
+      logSupabaseError("saveApothecaryBlend diffuse log", diffuseLogInsertError);
+      diffuseLogError = diffuseLogInsertError;
+    } else {
+      diffuseLog = normalizeDiffuseLog(
+        diffuseLogData as Record<string, unknown>,
+      );
+    }
+  }
+
   const { data, error } = await supabase
     .from("apothecary_blends")
     .select(BLEND_SELECT)
@@ -516,9 +621,10 @@ export async function saveApothecaryBlend(
     .single();
   if (error) {
     logSupabaseError("saveApothecaryBlend fetch", error);
-    return { data: null, error };
+    return { data: null, diffuseLog, error: diffuseLogError ?? error };
   }
-  return { data: normalizeBlend(data as Record<string, unknown>), error: null };
+  const blend = normalizeBlend(data as Record<string, unknown>);
+  return { data: blend, diffuseLog, error: diffuseLogError };
 }
 
 export async function deleteApothecaryBlend(

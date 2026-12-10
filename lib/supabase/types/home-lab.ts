@@ -13,6 +13,7 @@ export type HomeLabItem = {
   user_id: string;
   title: string;
   category: HomeLabCategory;
+  tidy_category_id: string | null;
   friction_level: HomeLabFriction;
   status: HomeLabStatus;
   reward_points: number;
@@ -32,6 +33,7 @@ export type UpsertHomeLabItemInput = {
   id?: string;
   title: string;
   category: HomeLabCategory;
+  tidy_category_id?: string | null;
   friction_level: HomeLabFriction;
   status: HomeLabStatus;
   reward_points: number;

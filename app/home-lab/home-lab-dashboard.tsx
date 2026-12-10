@@ -4,10 +4,12 @@ import { Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { HomeLabModal } from "@/app/home-lab/home-lab-modal";
+import { TidyIconBadge } from "@/app/tidy-guild/tidy-icon-picker";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { deleteHomeLabItem, upsertHomeLabItem } from "@/lib/supabase/queries/home-lab";
 import type { HomeLabCategory, HomeLabFriction, HomeLabItem, HomeLabStatus } from "@/lib/supabase/types/home-lab";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
 
 const CATEGORIES: ("All" | HomeLabCategory)[] = ["All", "Home & Maintenance", "Organization", "Tech / Gear", "Pet Care", "Routines"];
 const FRICTIONS: ("All" | HomeLabFriction)[] = ["All", "High", "Medium", "Low"];
@@ -32,9 +34,10 @@ function cardPhoto(item: HomeLabItem) {
   return imageUrl ? { imageUrl, showingAfter } : null;
 }
 
-export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[] }) {
+export function HomeLabDashboard({ initialItems, initialCategories }: { initialItems: HomeLabItem[]; initialCategories: TidyCategory[] }) {
   const supabase = createBrowserClientInstance();
   const [items, setItems] = useState(initialItems);
+  const [categories, setCategories] = useState(initialCategories);
   const [modalItem, setModalItem] = useState<HomeLabItem | null | "new">(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"All" | HomeLabCategory>("All");
@@ -64,6 +67,7 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
       id: item.id,
       title: item.title,
       category: item.category,
+      tidy_category_id: item.tidy_category_id,
       friction_level: item.friction_level,
       status,
       reward_points: item.reward_points,
@@ -136,6 +140,7 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
                 <div className="flex flex-col gap-2.5">
                   {columnItems.map((item) => {
                     const photo = cardPhoto(item);
+                    const iconCategory = categories.find((category) => category.id === item.tidy_category_id) ?? categories[0];
                     return (
                       <article
                         key={item.id}
@@ -159,7 +164,13 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
                             ) : null}
                           </div>
                         ) : null}
-                        <div className="flex items-start justify-between gap-2"><h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-zinc-900">{item.title}</h3><span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-700">+{item.reward_points} pts</span></div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-start gap-2">
+                            {iconCategory ? <TidyIconBadge iconKey={iconCategory.icon_key} colorToken={iconCategory.color_token} size="sm" /> : null}
+                            <h3 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-zinc-900">{item.title}</h3>
+                          </div>
+                          <span className="shrink-0 rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-700">+{item.reward_points} pts</span>
+                        </div>
                         <div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] font-medium text-zinc-600">{item.category}</span><span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${frictionClass(item.friction_level)}`}>{item.friction_level}</span></div>
                         {(item.status === "solved"
                           ? item.solution_notes
@@ -195,6 +206,8 @@ export function HomeLabDashboard({ initialItems }: { initialItems: HomeLabItem[]
           key={modalItem === "new" ? "new" : modalItem.id}
           open
           item={modalItem === "new" ? null : modalItem}
+          categories={categories}
+          onCategoriesChange={setCategories}
           onClose={() => setModalItem(null)}
           onSaved={(saved, awarded) => {
             setItems((current) => {

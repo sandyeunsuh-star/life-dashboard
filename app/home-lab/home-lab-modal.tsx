@@ -18,6 +18,8 @@ import type {
   HomeLabItem,
   HomeLabStatus,
 } from "@/lib/supabase/types/home-lab";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
+import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
 import {
   invokeFormSubmitHandler,
   useSaveKeyboardShortcut,
@@ -33,12 +35,16 @@ export function HomeLabModal({
   onClose,
   onSaved,
   onDeleted,
+  categories,
+  onCategoriesChange,
 }: {
   open: boolean;
   item: HomeLabItem | null;
   onClose: () => void;
   onSaved: (item: HomeLabItem, awarded: number) => void;
   onDeleted?: (item: HomeLabItem) => void;
+  categories: TidyCategory[];
+  onCategoriesChange: (categories: TidyCategory[]) => void;
 }) {
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -50,6 +56,7 @@ export function HomeLabModal({
   const [category, setCategory] = useState<HomeLabCategory>(
     item?.category ?? "Home & Maintenance",
   );
+  const [tidyCategoryId, setTidyCategoryId] = useState(item?.tidy_category_id ?? categories[0]?.id ?? "");
   const [friction, setFriction] = useState<HomeLabFriction>(
     item?.friction_level ?? "Medium",
   );
@@ -251,6 +258,7 @@ export function HomeLabModal({
       id: item?.id,
       title: title.trim(),
       category,
+      tidy_category_id: tidyCategoryId || null,
       friction_level: friction,
       status,
       reward_points: Math.max(0, Math.floor(rewardPoints)),
@@ -271,6 +279,7 @@ export function HomeLabModal({
   }, [
     title,
     category,
+    tidyCategoryId,
     friction,
     status,
     rewardPoints,
@@ -386,6 +395,16 @@ export function HomeLabModal({
               </select>
             </label>
           </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-zinc-700">Tidy Icon Category</span>
+            <TidyCategorySelector
+              categories={categories}
+              value={tidyCategoryId}
+              onChange={setTidyCategoryId}
+              onCategoriesChange={onCategoriesChange}
+            />
+          </label>
 
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-zinc-700">Tidy Guild Reward Points</span>

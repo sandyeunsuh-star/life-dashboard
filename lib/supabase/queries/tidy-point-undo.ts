@@ -56,7 +56,7 @@ async function persistTaskCompletionRevert(
     .eq("id", current.id)
     .eq("user_id", userId)
     .select(
-      "id, user_id, title, icon_key, points, recurrence, completed_at, micro_steps, bundle_tag, created_at, updated_at",
+      "id, user_id, title, icon_key, category_id, points, recurrence, completed_at, micro_steps, bundle_tag, created_at, updated_at",
     )
     .single()
     .returns<TidyTask>();

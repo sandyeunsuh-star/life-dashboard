@@ -27,6 +27,7 @@ async function TidyGuildContent() {
         initial={
           data ?? {
             tasks: [],
+            categories: [],
             rewards: [],
             pointBalance: 0,
             anytimeClaimCounts: {},

@@ -28,6 +28,7 @@ export type WeeklyTask = {
   points?: number;
   /** Linked tidy_tasks.id — completion sync, no double points from weekly. */
   tidy_task_id?: string | null;
+  category_id?: string | null;
   /** Same-day anytime claims pinned on Today's column. */
   anytime_claim_count?: number;
 };

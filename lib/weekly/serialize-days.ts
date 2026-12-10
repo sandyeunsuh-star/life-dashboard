@@ -13,6 +13,7 @@ export function serializeWeeklyTaskForStorage(task: WeeklyTask): WeeklyTask {
     checked: Boolean(task.checked),
     ...(points > 0 ? { points } : {}),
     ...(task.tidy_task_id ? { tidy_task_id: task.tidy_task_id } : {}),
+    ...(task.category_id ? { category_id: task.category_id } : {}),
     ...(anytime_claim_count > 0 ? { anytime_claim_count } : {}),
   };
 }

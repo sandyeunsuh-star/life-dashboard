@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import { logSupabaseError } from "./errors";
 import type { TidyPointLogKind } from "./types/tidy";
@@ -8,6 +8,7 @@ export type InsertTidyPointLogInput = {
   points: number;
   kind: TidyPointLogKind;
   task_id?: string | null;
+  quick_task_id?: string | null;
   tidy_task_id?: string | null;
   reward_id?: string | null;
   step_id?: string | null;
@@ -19,6 +20,11 @@ export type InsertTidyPointLogInput = {
   ledger_win_id?: string | null;
   annual_goal_id?: string | null;
   library_book_id?: string | null;
+  category_id?: string | null;
+  category_label?: string | null;
+  icon_key?: string | null;
+  color_token?: string | null;
+  task_title?: string | null;
   apothecary_ritual_date?: string | null;
   persist_reason?: boolean;
   note?: string | null;
@@ -36,6 +42,7 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
     delta: signed,
     kind: input.kind,
     task_id: input.task_id ?? null,
+    quick_task_id: input.quick_task_id ?? input.tidy_task_id ?? input.task_id ?? null,
     tidy_task_id: input.tidy_task_id ?? input.task_id ?? null,
     reward_id: input.reward_id ?? null,
     step_id: input.step_id ?? null,
@@ -44,6 +51,11 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
     habit_id: input.habit_id ?? null,
     gratitude_entry_id: input.gratitude_entry_id ?? null,
     home_lab_item_id: input.home_lab_item_id ?? null,
+    category_id: input.category_id ?? null,
+    category_label: input.category_label ?? null,
+    icon_key: input.icon_key ?? null,
+    color_token: input.color_token ?? null,
+    task_title: input.task_title?.trim() || null,
     note: input.note?.trim() || input.reason?.trim() || null,
   };
   if (input.ledger_win_id) {
@@ -71,7 +83,38 @@ export async function insertTidyPointLog(
   supabase: SupabaseClient,
   input: InsertTidyPointLogInput,
 ) {
-  const payload = tidyPointLogPayload(input);
+  let enrichedInput = input;
+  if (
+    input.category_id &&
+    (!input.category_label || !input.icon_key || !input.color_token)
+  ) {
+    const category = await supabase
+      .from("tidy_categories")
+      .select("id, label, icon_key, color_token")
+      .eq("id", input.category_id)
+      .eq("user_id", input.user_id)
+      .maybeSingle();
+    if (category.error) {
+      logSupabaseError("insertTidyPointLog category", category.error);
+      return { data: null, error: category.error };
+    }
+    if (!category.data) {
+      return {
+        data: null,
+        error: {
+          message: "Selected icon category was not found.",
+          code: "category_not_found",
+        } as PostgrestError,
+      };
+    }
+    enrichedInput = {
+      ...input,
+      category_label: category.data.label,
+      icon_key: category.data.icon_key,
+      color_token: category.data.color_token,
+    };
+  }
+  const payload = tidyPointLogPayload(enrichedInput);
   const result = await supabase.from("tidy_point_logs").insert(payload);
   if (result.error) {
     logSupabaseError("insertTidyPointLog", result.error);

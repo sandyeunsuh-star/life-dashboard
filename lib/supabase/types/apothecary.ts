@@ -74,9 +74,27 @@ export type ApothecaryBlendRow = {
   updated_at: string;
 };
 
+export type ApothecaryDiffuseLog = {
+  id: string;
+  user_id: string;
+  blend_id: string | null;
+  title: string;
+  oil_ids: string[];
+  recipe: ApothecaryBlendOil[];
+  diffused_at: string;
+};
+
+export type ApothecaryOilDiffuseStats = {
+  diffuseCount: number;
+  lastDiffusedAt: string | null;
+};
+
 export type ApothecarySnapshot = {
   oils: ApothecaryOilRow[];
   blends: ApothecaryBlendRow[];
+  oilDiffuseStats: Record<string, ApothecaryOilDiffuseStats>;
+  blendDiffuseCounts: Record<string, number>;
+  recentDiffuseLogs: ApothecaryDiffuseLog[];
   ritualLoggedToday: boolean;
   todayDate: string;
 };

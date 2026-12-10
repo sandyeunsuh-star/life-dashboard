@@ -13,10 +13,14 @@ import {
 import { quickWinTaskMatch } from "@/lib/tidy/micro-steps";
 import { isTaskEffectivelyComplete } from "@/lib/tidy/task-reset";
 import type { TidyTask } from "@/lib/supabase/types/tidy";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
 import type { DayKey } from "@/lib/weekly/constants";
 
 type TidyQuestSectionsProps = {
   tasks: TidyTask[];
+  categories: TidyCategory[];
+  onCategoryChange: (task: TidyTask, categoryId: string, category?: TidyCategory) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   quickWinsOnly: boolean;
   /** Monday YYYY-MM-DD for the active Weekly plan. */
   weekStart: string;
@@ -82,6 +86,9 @@ function includeInSection(
 
 export function TidyQuestSections({
   tasks,
+  categories,
+  onCategoryChange,
+  onCategoriesChange,
   quickWinsOnly,
   weekStart,
   todayDateIso,
@@ -207,6 +214,9 @@ export function TidyQuestSections({
                   <li key={task.id} className="h-full min-w-0">
                     <TaskCard
                       task={task}
+                      categories={categories}
+                      onCategoryChange={onCategoryChange}
+                      onCategoriesChange={onCategoriesChange}
                       claimCount={anytimeClaimCounts[task.id] ?? 0}
                       referenceNowIso={referenceNowIso}
                       onClaim={() => onClaim(task)}

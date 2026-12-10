@@ -12,6 +12,11 @@ import { getMondayOfWeek, toDateString } from "@/lib/weekly/dates";
 import { buildTidyWeeklyScheduleMap } from "@/lib/weekly/tidy-schedule";
 import { logSupabaseError } from "../errors";
 import { requireAuthUser } from "../require-auth-user";
+import {
+  fetchOrSeedTidyCategories,
+  syncTidyPointLogCategory,
+  syncTidyTaskCategory,
+} from "./tidy-categories";
 import { fetchTidyHabitsForUser } from "./tidy-habits";
 import { fetchCurrentWeekPlanForTidy } from "./weekly-tidy-sync";
 import {
@@ -38,7 +43,7 @@ const RECENT_POINT_WIN_KINDS = [
 ] as const;
 
 const TASK_SELECT =
-  "id, user_id, title, icon_key, points, recurrence, completed_at, micro_steps, bundle_tag, created_at, updated_at";
+  "id, user_id, title, icon_key, category_id, points, recurrence, completed_at, micro_steps, bundle_tag, created_at, updated_at";
 const REWARD_SELECT =
   "id, user_id, title, points_cost, image_path, image_url, link_url, source_url, vault_item_id, knitting_pattern_id, sewing_pattern_id, is_goal, is_repeatable, redeemed_count, tier, is_mystery, created_at, updated_at";
 
@@ -71,7 +76,7 @@ async function fetchRecentPointWinsForUser(
   const { data, error } = await supabase
     .from("tidy_point_logs")
     .select(
-      "id, points, kind, reason, note, task_id, tidy_task_id, vault_item_id, weekly_task_id, created_at",
+      "id, points, kind, reason, note, task_id, tidy_task_id, vault_item_id, weekly_task_id, category_id, category_label, icon_key, color_token, task_title, created_at",
     )
     .eq("user_id", userId)
     .gt("points", 0)
@@ -239,6 +244,57 @@ export async function fetchTidyGuildSnapshot(
   }
 
   const plan = weekPlanRes.plan;
+  const rawTasks = (tasksRes.data ?? []).map(normalizeTidyTask);
+  const categoriesResult = await fetchOrSeedTidyCategories(
+    supabase,
+    user.id,
+    rawTasks.map((task) => task.icon_key),
+  );
+  if (categoriesResult.error || !categoriesResult.data) {
+    return { data: null, error: categoriesResult.error };
+  }
+  const categories = categoriesResult.data;
+  const taskAssignments = await Promise.all(rawTasks.map(async (task) => {
+    if (task.category_id) return { task, error: null };
+    const category = categories.find((entry) => entry.icon_key === task.icon_key)
+      ?? categories[0];
+    if (!category) return { task, error: null };
+    const updated = await supabase
+      .from("tidy_tasks")
+      .update({ category_id: category.id })
+      .eq("id", task.id)
+      .eq("user_id", user.id);
+    if (updated.error) {
+      logSupabaseError("fetchTidyGuildSnapshot assign category", updated.error);
+      return { task, error: updated.error };
+    }
+    return { task: { ...task, category_id: category.id }, error: null };
+  }));
+  const failedAssignment = taskAssignments.find((assignment) => assignment.error);
+  if (failedAssignment?.error) {
+    return { data: null, error: failedAssignment.error };
+  }
+  const tasks = taskAssignments.map((assignment) => assignment.task);
+  const shouldBackfillCategoryHistory =
+    categoriesResult.seeded || rawTasks.some((task) => !task.category_id);
+  if (shouldBackfillCategoryHistory) {
+    for (const category of categories) {
+      const categoryTasks = tasks.filter((task) => task.category_id === category.id);
+      if (categoryTasks.length === 0) continue;
+      const historySync = await syncTidyPointLogCategory(supabase, {
+        category,
+        taskTitle: "",
+        taskIds: categoryTasks.map((task) => task.id),
+        taskTitles: categoryTasks.map((task) => task.title),
+      });
+      if (historySync.error) {
+        return { data: null, error: historySync.error };
+      }
+    }
+  }
+  const pointWins = shouldBackfillCategoryHistory
+    ? await fetchRecentPointWinsForUser(supabase, user.id)
+    : recentPointWins;
   const weekStart = plan?.week_start ?? defaultWeekStart;
   const weeklySchedule = plan
     ? buildTidyWeeklyScheduleMap(plan.days, plan.week_start)
@@ -246,11 +302,12 @@ export async function fetchTidyGuildSnapshot(
 
   return {
     data: {
-      tasks: (tasksRes.data ?? []).map(normalizeTidyTask),
+      tasks,
+      categories,
       rewards: (rewardsRes.data ?? []).map(normalizeTidyReward),
       pointBalance,
       anytimeClaimCounts,
-      recentPointWins,
+      recentPointWins: pointWins,
       referenceNowIso,
       todayDateIso,
       weekStart,
@@ -265,6 +322,7 @@ export type UpsertTidyTaskInput = {
   id?: string;
   title: string;
   icon_key: string;
+  category_id: string;
   points: number;
   recurrence: TidyRecurrence;
   micro_steps: TidyMicroStep[];
@@ -327,7 +385,6 @@ export async function upsertTidyTask(
 
   const payload = {
     title,
-    icon_key: input.icon_key,
     points: input.points,
     recurrence: input.recurrence,
     micro_steps: input.micro_steps,
@@ -346,21 +403,58 @@ export async function upsertTidyTask(
       .returns<TidyTask>();
 
     if (result.error) logSupabaseError("upsertTidyTask update", result.error);
+    if (result.data && input.category_id) {
+      const categorySync = await syncTidyTaskCategory(
+        supabase,
+        result.data.id,
+        input.category_id,
+        result.data.title,
+      );
+      if (categorySync.error) return { ...result, data: null, error: categorySync.error };
+    }
     return result.data
-      ? { ...result, data: normalizeTidyTask(result.data) }
+      ? {
+          ...result,
+          data: normalizeTidyTask({
+            ...result.data,
+            category_id: input.category_id,
+            icon_key: input.icon_key,
+          }),
+        }
       : result;
   }
 
   const result = await supabase
     .from("tidy_tasks")
-    .insert({ ...payload, user_id: user.id })
+    .insert({
+      ...payload,
+      icon_key: input.icon_key,
+      category_id: null,
+      user_id: user.id,
+    })
     .select(TASK_SELECT)
     .single()
     .returns<TidyTask>();
 
   if (result.error) logSupabaseError("upsertTidyTask insert", result.error);
+  if (result.data && input.category_id) {
+    const categorySync = await syncTidyTaskCategory(
+      supabase,
+      result.data.id,
+      input.category_id,
+      result.data.title,
+    );
+    if (categorySync.error) return { ...result, data: null, error: categorySync.error };
+  }
   return result.data
-    ? { ...result, data: normalizeTidyTask(result.data) }
+    ? {
+        ...result,
+        data: normalizeTidyTask({
+          ...result.data,
+          category_id: input.category_id,
+          icon_key: input.icon_key,
+        }),
+      }
     : result;
 }
 
@@ -424,6 +518,8 @@ async function logAnytimeClaim(
     reason: task.title.trim() || "Tidy quest",
     note: task.title.trim() || "Tidy quest",
     created_at: options?.created_at ?? new Date().toISOString(),
+    category_id: task.category_id,
+    task_title: task.title,
   });
 
   if (logRes.error) {
@@ -504,6 +600,8 @@ async function completeParentTask(
     kind: "task_complete",
     task_id: task.id,
     tidy_task_id: task.id,
+    category_id: task.category_id,
+    task_title: task.title,
     reason: task.title.trim() || "Tidy quest",
     note: task.title.trim() || "Tidy quest",
   });
@@ -614,6 +712,8 @@ export async function logTidyQuestBackdate(
     kind,
     task_id: task.id,
     tidy_task_id: task.id,
+    category_id: task.category_id,
+    task_title: task.title,
     reason,
     note: reason,
     created_at: input.created_at,
@@ -631,6 +731,7 @@ export type LogTidyQuickWinInput = {
   title: string;
   points: number;
   keepInAnytimeMenu: boolean;
+  category_id: string;
   /** Local-noon ISO for the chosen calendar day. */
   created_at?: string;
 };
@@ -663,6 +764,24 @@ export async function logTidyQuickWin(
   }
 
   const points = Math.max(1, Math.floor(input.points));
+  const categoryRes = await supabase
+    .from("tidy_categories")
+    .select("id, icon_key")
+    .eq("id", input.category_id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (categoryRes.error || !categoryRes.data) {
+    if (categoryRes.error) logSupabaseError("logTidyQuickWin category", categoryRes.error);
+    return {
+      data: null,
+      balance: 0,
+      newTask: null,
+      error: categoryRes.error ?? ({
+        message: "Choose an icon category.",
+        code: "category_not_found",
+      } as PostgrestError),
+    };
+  }
 
   if (!input.keepInAnytimeMenu) {
     const logRes = await insertTidyPointLog(supabase, {
@@ -670,6 +789,8 @@ export async function logTidyQuickWin(
       points,
       kind: "ad_hoc_win",
       task_id: null,
+      category_id: categoryRes.data.id,
+      task_title: title,
       reason: title,
       ...(input.created_at ? { created_at: input.created_at } : {}),
     });
@@ -692,7 +813,8 @@ export async function logTidyQuickWin(
     .insert({
       user_id: user.id,
       title,
-      icon_key: "sparkles",
+      icon_key: categoryRes.data.icon_key,
+      category_id: categoryRes.data.id,
       points,
       recurrence: "anytime",
       micro_steps: [],
@@ -777,6 +899,8 @@ export async function toggleTidyMicroStep(
     kind: complete ? "micro_step" : "micro_step_undo",
     task_id: current.id,
     tidy_task_id: current.id,
+    category_id: current.category_id,
+    task_title: current.title,
     step_id: stepId,
     reason: complete
       ? `${current.title.trim() || "Tidy quest"} — ${step.title.trim() || "Micro-step"}`
@@ -852,6 +976,8 @@ export async function toggleTidyTaskComplete(
     kind: complete ? "task_complete" : "task_undo",
     task_id: current.id,
     tidy_task_id: current.id,
+    category_id: current.category_id,
+    task_title: current.title,
     reason: current.title.trim() || "Tidy quest",
     note: current.title.trim() || "Tidy quest",
   });

@@ -102,6 +102,7 @@ async function WeeklyContent({ weekParam }: { weekParam?: string }) {
         initialVaultPaused={vaultPausedResult.data ?? []}
         vaultPausedCount={vaultCountResult.count ?? 0}
         initialTidyTasks={tidyGuildResult.data?.tasks ?? []}
+        initialCategories={tidyGuildResult.data?.categories ?? []}
         currentsCurrentYm={currentYm}
         showCurrentsNudge={!hasCurrents}
       />

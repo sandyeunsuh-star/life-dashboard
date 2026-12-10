@@ -4,8 +4,10 @@ import { Calendar, ChevronDown, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { PointLogChangeDate } from "@/app/tidy-guild/point-log-change-date";
+import { TidyIconBadge } from "@/app/tidy-guild/tidy-icon-picker";
 import { pointLogRowAmount } from "@/lib/supabase/tidy-point-log";
 import type { TidyPointLogKind, TidyPointWin } from "@/lib/supabase/types/tidy";
+import { TIDY_CATEGORY_COLORS } from "@/lib/supabase/types/tidy-category";
 
 const COLLAPSED_KEY = "life-dashboard:tidy-recent-wins-collapsed";
 
@@ -104,6 +106,7 @@ export function RecentPointWins({
                   minute: "2-digit",
                 });
             const tag = KIND_LABEL[win.kind] ?? win.kind;
+            const logColor = TIDY_CATEGORY_COLORS.find((color) => color.token === win.color_token)?.token;
             const pts = pointLogRowAmount(win);
             const editing = dateEditId === win.id;
             return (
@@ -112,14 +115,19 @@ export function RecentPointWins({
                 className="group px-4 py-2.5"
               >
                 <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {win.icon_key && logColor ? (
+                      <TidyIconBadge iconKey={win.icon_key} colorToken={logColor} size="sm" />
+                    ) : null}
+                    <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-zinc-900">
                       {winLabel(win)}
                     </p>
                     <p className="text-[10px] text-zinc-500">
-                      {tag}
+                      {win.category_label ? `${win.category_label} · ` : ""}{tag}
                       {timeLabel ? ` · ${timeLabel}` : ""}
                     </p>
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {onChangeDate ? (

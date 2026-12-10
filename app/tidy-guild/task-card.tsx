@@ -1,17 +1,18 @@
 "use client";
 
 import { CalendarPlus, ChevronDown, MoreVertical, Pencil, Trash2 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
 import { QuestBackdateInline } from "@/app/tidy-guild/quest-backdate-inline";
+import { TidyIconBadge } from "@/app/tidy-guild/tidy-icon-picker";
 import {
   SendToWeeklyInlineBar,
   SendToWeeklyToggle,
   WeeklyScheduleBadge,
   type SendToWeeklyResult,
 } from "@/app/tidy-guild/send-to-weekly";
-import { tidyIconOption, tidyRecurrenceLabel } from "@/lib/tidy/constants";
+import { tidyRecurrenceLabel } from "@/lib/tidy/constants";
 import type { DayKey } from "@/lib/weekly/constants";
 import {
   displayMicroSteps,
@@ -19,9 +20,13 @@ import {
 } from "@/lib/tidy/micro-steps";
 import { isTaskEffectivelyComplete } from "@/lib/tidy/task-reset";
 import type { TidyTask } from "@/lib/supabase/types/tidy";
+import type { TidyCategory, TidyCategoryColor } from "@/lib/supabase/types/tidy-category";
 
 type TaskCardProps = {
   task: TidyTask;
+  categories: TidyCategory[];
+  onCategoryChange: (task: TidyTask, categoryId: string, category?: TidyCategory) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   claimCount?: number;
   onToggle: () => void;
   onClaim?: () => void;
@@ -49,6 +54,9 @@ export function TaskCard(props: TaskCardProps) {
 
 function TaskCardShell({
   task,
+  categories,
+  onCategoryChange,
+  onCategoriesChange,
   claimCount = 0,
   onToggle,
   onClaim,
@@ -84,8 +92,9 @@ function TaskCardShell({
       );
   const steps = displayMicroSteps(task, referenceNow);
   const { done: stepsDone, total: stepsTotal } = microStepProgress(steps);
-  const icon = tidyIconOption(task.icon_key);
-  const Icon = icon.icon;
+  const category = categories.find((entry) => entry.id === task.category_id);
+  const iconKey = category?.icon_key ?? task.icon_key;
+  const colorToken = category?.color_token ?? "sky";
 
   const showWeekly =
     Boolean(onWeeklyResult) &&
@@ -99,8 +108,11 @@ function TaskCardShell({
     >
       <TaskCardHeader
         done={done}
-        iconTint={icon.tint}
-        Icon={Icon}
+        iconKey={iconKey}
+        colorToken={colorToken}
+        categories={categories}
+        onCategoryChange={(id, selected) => onCategoryChange(task, id, selected)}
+        onCategoriesChange={onCategoriesChange}
         task={task}
         isAnytime={isAnytime}
         claimCount={claimCount}
@@ -183,8 +195,11 @@ function TaskCardShell({
 
 function TaskCardHeader({
   done,
-  iconTint,
-  Icon,
+  iconKey,
+  colorToken,
+  categories,
+  onCategoryChange,
+  onCategoriesChange,
   task,
   isAnytime,
   claimCount,
@@ -208,8 +223,11 @@ function TaskCardHeader({
   hasBackdate,
 }: {
   done: boolean;
-  iconTint: string;
-  Icon: LucideIcon;
+  iconKey: string;
+  colorToken: TidyCategoryColor;
+  categories: TidyCategory[];
+  onCategoryChange: (categoryId: string, category?: TidyCategory) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   task: TidyTask;
   isAnytime: boolean;
   claimCount: number;
@@ -240,9 +258,7 @@ function TaskCardHeader({
     <div className="relative flex h-full flex-col justify-between p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${iconTint}`}>
-            <Icon className="size-4" aria-hidden />
-          </span>
+          <TidyIconBadge iconKey={iconKey} colorToken={colorToken} size="sm" />
           <p className="min-w-0 break-words text-sm font-medium leading-snug text-zinc-900 line-clamp-2">
             {task.title}
           </p>
@@ -258,16 +274,23 @@ function TaskCardHeader({
             <MoreVertical className="size-4" />
           </button>
           {menuOpen ? (
-            <div className="absolute right-0 top-full z-30 mt-1 w-32 rounded-lg border border-zinc-200 bg-white py-1 text-sm shadow-lg">
+            <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg">
+              <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Icon category</span>
+              <TidyCategorySelector
+                categories={categories}
+                value={task.category_id ?? ""}
+                onChange={(id, selected) => { onCategoryChange(id, selected); setMenuOpen(false); }}
+                onCategoriesChange={onCategoriesChange}
+              />
               {hasBackdate ? (
-                <button type="button" onClick={() => { setMenuOpen(false); onBackdateToggle(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-zinc-700 hover:bg-zinc-50">
+                <button type="button" onClick={() => { setMenuOpen(false); onBackdateToggle(); }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50">
                   <CalendarPlus className="size-3.5" /> Backdate
                 </button>
               ) : null}
-              <button type="button" onClick={() => { setMenuOpen(false); onEdit(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-zinc-700 hover:bg-zinc-50">
+              <button type="button" onClick={() => { setMenuOpen(false); onEdit(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50">
                 <Pencil className="size-3.5" /> Edit
               </button>
-              <button type="button" onClick={() => { setMenuOpen(false); onDelete(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-red-700 hover:bg-red-50">
+              <button type="button" onClick={() => { setMenuOpen(false); onDelete(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-red-700 hover:bg-red-50">
                 <Trash2 className="size-3.5" /> Delete
               </button>
             </div>
@@ -300,9 +323,7 @@ function TaskCardHeader({
         className="size-4 shrink-0 rounded border-zinc-400"
         aria-label={`Mark ${task.title} complete`}
       />
-      <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${iconTint}`}>
-        <Icon className="size-4" aria-hidden />
-      </span>
+      <TidyIconBadge iconKey={iconKey} colorToken={colorToken} />
       <div className="min-w-0 flex-1">
         <p className={`truncate text-sm font-medium ${done ? "text-zinc-500 line-through" : "text-zinc-900"}`}>
           {task.title}
@@ -324,14 +345,24 @@ function TaskCardHeader({
           ) : null}
         </div>
       </div>
-      <div className="flex shrink-0 gap-1">
-        {hasBackdate ? (
-          <button type="button" title="Log for past date" onClick={onBackdateToggle} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" aria-label="Log points for a past date">
-            <CalendarPlus className="size-4" />
-          </button>
+      <div className="relative shrink-0">
+        <button type="button" onClick={() => setMenuOpen((open) => !open)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" aria-label={`More actions for ${task.title}`} aria-expanded={menuOpen}>
+          <MoreVertical className="size-4" />
+        </button>
+        {menuOpen ? (
+          <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg">
+            <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Icon category</span>
+            <TidyCategorySelector
+              categories={categories}
+              value={task.category_id ?? ""}
+              onChange={(id, selected) => { onCategoryChange(id, selected); setMenuOpen(false); }}
+              onCategoriesChange={onCategoriesChange}
+            />
+            {hasBackdate ? <button type="button" onClick={() => { setMenuOpen(false); onBackdateToggle(); }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50"><CalendarPlus className="size-3.5" /> Backdate</button> : null}
+            <button type="button" onClick={() => { setMenuOpen(false); onEdit(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50"><Pencil className="size-3.5" /> Edit</button>
+            <button type="button" onClick={() => { setMenuOpen(false); onDelete(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-red-700 hover:bg-red-50"><Trash2 className="size-3.5" /> Delete</button>
+          </div>
         ) : null}
-        <button type="button" onClick={onEdit} className="rounded-lg p-2 text-zinc-600 hover:bg-zinc-100" aria-label="Edit task"><Pencil className="size-4" /></button>
-        <button type="button" onClick={onDelete} className="rounded-lg p-2 text-zinc-600 hover:bg-red-50 hover:text-red-700" aria-label="Delete task"><Trash2 className="size-4" /></button>
       </div>
     </div>
   );

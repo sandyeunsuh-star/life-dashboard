@@ -4,15 +4,16 @@ import { X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { BundleTagPicker } from "@/app/tidy-guild/bundle-tag-picker";
-import { IconPicker } from "@/app/tidy-guild/icon-picker";
 import { MicroStepsEditor } from "@/app/tidy-guild/micro-steps-editor";
-import type { TidyIconKey, TidyRecurrence } from "@/lib/tidy/constants";
+import type { TidyRecurrence } from "@/lib/tidy/constants";
 import { TIDY_POINT_PRESETS, TIDY_RECURRENCES } from "@/lib/tidy/constants";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { upsertTidyTask, type UpsertTidyTaskInput } from "@/lib/supabase/queries/tidy";
 import { parseMicroSteps } from "@/lib/tidy/micro-steps";
 import type { TidyMicroStep, TidyTask } from "@/lib/supabase/types/tidy";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
+import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
 import { formInputMdClass, formLabelClass } from "@/lib/ui/form-styles";
 import { SaveShortcutHint } from "@/lib/ui/save-shortcut-hint";
 import {
@@ -25,13 +26,22 @@ type TaskModalProps = {
   task: TidyTask | null;
   onClose: () => void;
   onSaved: (task: TidyTask) => void;
+  categories: TidyCategory[];
+  onCategoriesChange: (categories: TidyCategory[]) => void;
 };
 
-export function TaskModal({ open, task, onClose, onSaved }: TaskModalProps) {
+export function TaskModal({
+  open,
+  task,
+  onClose,
+  onSaved,
+  categories,
+  onCategoriesChange,
+}: TaskModalProps) {
   const formId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [title, setTitle] = useState("");
-  const [iconKey, setIconKey] = useState<TidyIconKey>("sparkles");
+  const [categoryId, setCategoryId] = useState("");
   const [points, setPoints] = useState(15);
   const [customPoints, setCustomPoints] = useState("");
   const [recurrence, setRecurrence] = useState<TidyRecurrence>("daily");
@@ -44,7 +54,7 @@ export function TaskModal({ open, task, onClose, onSaved }: TaskModalProps) {
     if (!open) return;
     if (task) {
       setTitle(task.title);
-      setIconKey(task.icon_key as TidyIconKey);
+      setCategoryId(task.category_id ?? "");
       setPoints(task.points);
       setCustomPoints(
         TIDY_POINT_PRESETS.includes(task.points as (typeof TIDY_POINT_PRESETS)[number])
@@ -56,7 +66,7 @@ export function TaskModal({ open, task, onClose, onSaved }: TaskModalProps) {
       setBundleTag(task.bundle_tag ?? "");
     } else {
       setTitle("");
-      setIconKey("sparkles");
+      setCategoryId("");
       setPoints(15);
       setCustomPoints("");
       setRecurrence("daily");
@@ -81,10 +91,18 @@ export function TaskModal({ open, task, onClose, onSaved }: TaskModalProps) {
       setLoading(true);
       setError(null);
 
+      const selectedCategory = categories.find((category) => category.id === categoryId);
+      if (!selectedCategory) {
+        setError("Choose an icon category.");
+        setLoading(false);
+        return;
+      }
+
       const input: UpsertTidyTaskInput = {
         id: task?.id,
         title: title.trim(),
-        icon_key: iconKey,
+        icon_key: selectedCategory.icon_key,
+        category_id: selectedCategory.id,
         points: resolvedPoints,
         recurrence,
         micro_steps: microSteps
@@ -107,7 +125,8 @@ export function TaskModal({ open, task, onClose, onSaved }: TaskModalProps) {
     },
     [
       title,
-      iconKey,
+      categoryId,
+      categories,
       resolvedPoints,
       recurrence,
       microSteps,
@@ -144,8 +163,10 @@ export function TaskModal({ open, task, onClose, onSaved }: TaskModalProps) {
         onSubmit={handleSave}
         titleValue={title}
         onTitleChange={setTitle}
-        iconKey={iconKey}
-        onIconChange={setIconKey}
+        categories={categories}
+        categoryId={categoryId}
+        onCategoryChange={setCategoryId}
+        onCategoriesChange={onCategoriesChange}
         points={points}
         onPointsChange={setPoints}
         customPoints={customPoints}
@@ -171,8 +192,10 @@ function TaskModalForm({
   onSubmit,
   titleValue,
   onTitleChange,
-  iconKey,
-  onIconChange,
+  categories,
+  categoryId,
+  onCategoryChange,
+  onCategoriesChange,
   points,
   onPointsChange,
   customPoints,
@@ -193,8 +216,10 @@ function TaskModalForm({
   onSubmit: (e: React.FormEvent) => void;
   titleValue: string;
   onTitleChange: (v: string) => void;
-  iconKey: TidyIconKey;
-  onIconChange: (k: TidyIconKey) => void;
+  categories: TidyCategory[];
+  categoryId: string;
+  onCategoryChange: (id: string) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   points: number;
   onPointsChange: (n: number) => void;
   customPoints: string;
@@ -224,8 +249,10 @@ function TaskModalForm({
         <TaskModalFields
           titleValue={titleValue}
           onTitleChange={onTitleChange}
-          iconKey={iconKey}
-          onIconChange={onIconChange}
+          categories={categories}
+          categoryId={categoryId}
+          onCategoryChange={onCategoryChange}
+          onCategoriesChange={onCategoriesChange}
           points={points}
           onPointsChange={onPointsChange}
           customPoints={customPoints}
@@ -265,8 +292,10 @@ function TaskModalForm({
 function TaskModalFields(props: {
   titleValue: string;
   onTitleChange: (v: string) => void;
-  iconKey: TidyIconKey;
-  onIconChange: (k: TidyIconKey) => void;
+  categories: TidyCategory[];
+  categoryId: string;
+  onCategoryChange: (id: string) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   points: number;
   onPointsChange: (n: number) => void;
   customPoints: string;
@@ -294,8 +323,13 @@ function TaskModalFields(props: {
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className={formLabelClass}>Icon</span>
-        <IconPicker value={props.iconKey} onChange={props.onIconChange} />
+        <span className={formLabelClass}>Icon category</span>
+        <TidyCategorySelector
+          categories={props.categories}
+          value={props.categoryId}
+          onChange={props.onCategoryChange}
+          onCategoriesChange={props.onCategoriesChange}
+        />
       </div>
 
       <div className="flex flex-col gap-2">

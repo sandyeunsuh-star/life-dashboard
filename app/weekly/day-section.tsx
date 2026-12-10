@@ -17,6 +17,8 @@ import {
 } from "@/lib/weekly/constants";
 import { formatWeekDayDate } from "@/lib/weekly/dates";
 import type { TidyTask } from "@/lib/supabase/types/tidy";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
+import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
 
 type DaySectionProps = {
   day: DayKey;
@@ -24,6 +26,9 @@ type DaySectionProps = {
   isToday: boolean;
   tasks: WeeklyTask[];
   tidyTasksById: Record<string, TidyTask>;
+  categories: TidyCategory[];
+  onCategoriesChange: (categories: TidyCategory[]) => void;
+  onCategoryChange: (task: WeeklyTask, categoryId: string, category?: TidyCategory) => void;
   onChange: (nextTasks: WeeklyTask[]) => void;
   onToggleTask: (task: WeeklyTask, checked: boolean) => Promise<void>;
   onAnytimeClaim: (task: WeeklyTask) => Promise<void>;
@@ -39,6 +44,9 @@ export function DaySection({
   isToday,
   tasks,
   tidyTasksById,
+  categories,
+  onCategoriesChange,
+  onCategoryChange,
   onChange,
   onToggleTask,
   onAnytimeClaim,
@@ -73,6 +81,7 @@ export function DaySection({
         text,
         checked: false,
         points: 0,
+        category_id: categories[0]?.id,
       };
       if (!afterId) {
         onChange([...tasks, newTask]);
@@ -88,7 +97,7 @@ export function DaySection({
       onChange(next);
       return newTask.id;
     },
-    [onChange, tasks],
+    [categories, onChange, tasks],
   );
 
   function handleAddSubmit(e: React.FormEvent) {
@@ -99,7 +108,13 @@ export function DaySection({
     if (!text) return;
     onChange([
       ...tasks,
-      { id: crypto.randomUUID(), text, checked: false, points: 0 },
+      {
+        id: crypto.randomUUID(),
+        text,
+        checked: false,
+        points: 0,
+        category_id: categories[0]?.id,
+      },
     ]);
     input.value = "";
   }
@@ -162,6 +177,10 @@ export function DaySection({
                   task={task}
                   points={weeklyTaskPoints(task)}
                   isAnytimeLinked={isAnytimeLinked}
+                  categories={categories}
+                  categoryId={task.category_id ?? tidy?.category_id ?? categories[0]?.id ?? ""}
+                  onCategoryChange={(categoryId, category) => onCategoryChange(task, categoryId, category)}
+                  onCategoriesChange={onCategoriesChange}
                   onToggle={(checked) => void onToggleTask(task, checked)}
                   onAnytimeClaim={
                     isAnytimeLinked
@@ -205,6 +224,10 @@ type TaskRowProps = {
   task: WeeklyTask;
   points: number;
   isAnytimeLinked: boolean;
+  categories: TidyCategory[];
+  categoryId: string;
+  onCategoryChange: (categoryId: string, category?: TidyCategory) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   onToggle: (checked: boolean) => void;
   onAnytimeClaim?: () => void;
   onTextChange: (text: string) => void;
@@ -219,6 +242,10 @@ function TaskRow({
   task,
   points,
   isAnytimeLinked,
+  categories,
+  categoryId,
+  onCategoryChange,
+  onCategoriesChange,
   onToggle,
   onAnytimeClaim,
   onTextChange,
@@ -290,6 +317,12 @@ function TaskRow({
           }`}
         />
         {showPointsBadge ? <WeeklyTaskPointsBadge points={points} /> : null}
+        <TidyCategorySelector
+          categories={categories}
+          value={categoryId}
+          onChange={onCategoryChange}
+          onCategoriesChange={onCategoriesChange}
+        />
         {isAnytimeLinked ? (
           <>
             <WeeklyTaskPointsBadge points={points} />

@@ -28,6 +28,10 @@ export function normalizeWeeklyDays(raw: unknown): WeeklyDays {
           typeof row.tidy_task_id === "string" && row.tidy_task_id
             ? row.tidy_task_id
             : null;
+        const categoryId =
+          typeof row.category_id === "string" && row.category_id
+            ? row.category_id
+            : null;
         const claimRaw = row.anytime_claim_count;
         const anytime_claim_count =
           typeof claimRaw === "number" && claimRaw > 0
@@ -42,6 +46,7 @@ export function normalizeWeeklyDays(raw: unknown): WeeklyDays {
           checked: Boolean(row.checked),
           ...(points > 0 ? { points } : {}),
           ...(tidyId ? { tidy_task_id: tidyId } : {}),
+          ...(categoryId ? { category_id: categoryId } : {}),
           ...(anytime_claim_count > 0 ? { anytime_claim_count } : {}),
         } satisfies WeeklyTask;
       });

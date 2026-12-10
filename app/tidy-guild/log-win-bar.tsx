@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { BackdateDateControl } from "@/app/tidy-guild/backdate-date-control";
+import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
 import { TIDY_WIN_LOG_PRESETS } from "@/lib/tidy/constants";
 import {
   createdAtLocalNoonIso,
@@ -12,12 +13,15 @@ import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { logTidyQuickWin } from "@/lib/supabase/queries/tidy";
 import type { TidyTask } from "@/lib/supabase/types/tidy";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
 import { formInputMdClass } from "@/lib/ui/form-styles";
 
 type LogWinBarProps = {
   todayDateIso: string;
   logDateYmd: string;
   onLogDateChange: (next: string) => void;
+  categories: TidyCategory[];
+  onCategoriesChange: (categories: TidyCategory[]) => void;
   onEarned: (payload: {
     points: number;
     balance: number;
@@ -31,12 +35,15 @@ export function LogWinBar({
   todayDateIso,
   logDateYmd,
   onLogDateChange,
+  categories,
+  onCategoriesChange,
   onEarned,
 }: LogWinBarProps) {
   const [title, setTitle] = useState("");
   const [points, setPoints] = useState<number>(15);
   const [customPoints, setCustomPoints] = useState("");
   const [keepInMenu, setKeepInMenu] = useState(true);
+  const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const maxDate = todayDateIso || todayLocalDateIso();
@@ -65,6 +72,7 @@ export function LogWinBar({
         title,
         points: resolvedPoints,
         keepInAnytimeMenu: keepInMenu,
+        category_id: categoryId,
         created_at,
       },
     );
@@ -135,6 +143,14 @@ export function LogWinBar({
               +{preset}
             </button>
           ))}
+        </div>
+        <div className="min-w-56">
+          <TidyCategorySelector
+            categories={categories}
+            value={categoryId}
+            onChange={setCategoryId}
+            onCategoriesChange={onCategoriesChange}
+          />
         </div>
         <button
           type="button"

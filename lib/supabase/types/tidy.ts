@@ -1,6 +1,7 @@
 import type { TidyRecurrence, TidyRewardTier } from "@/lib/tidy/constants";
 import type { DayKey } from "@/lib/weekly/constants";
 import type { TidyHabitRow } from "@/lib/supabase/types/tidy-habit";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
 
 export type TidyMicroStep = {
   id: string;
@@ -36,6 +37,7 @@ export type TidyTask = {
   user_id: string;
   title: string;
   icon_key: string;
+  category_id: string | null;
   points: number;
   recurrence: TidyRecurrence;
   completed_at: string | null;
@@ -73,6 +75,7 @@ export type TidyPointLog = {
   delta: number | null;
   kind: TidyPointLogKind;
   task_id: string | null;
+  quick_task_id: string | null;
   reward_id: string | null;
   step_id: string | null;
   vault_item_id: string | null;
@@ -81,6 +84,11 @@ export type TidyPointLog = {
   home_lab_item_id: string | null;
   ledger_win_id: string | null;
   annual_goal_id: string | null;
+  category_id: string | null;
+  category_label: string | null;
+  icon_key: string | null;
+  color_token: string | null;
+  task_title: string | null;
   library_book_id: string | null;
   reason: string | null;
   note: string | null;
@@ -99,10 +107,16 @@ export type TidyPointWin = Pick<
   | "created_at"
   | "tidy_task_id"
   | "note"
+  | "category_id"
+  | "category_label"
+  | "icon_key"
+  | "color_token"
+  | "task_title"
 >;
 
 export type TidyGuildSnapshot = {
   tasks: TidyTask[];
+  categories: TidyCategory[];
   rewards: TidyReward[];
   pointBalance: number;
   /** Count of `anytime_claim` logs per task id. */

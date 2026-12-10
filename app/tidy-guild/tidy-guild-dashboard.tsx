@@ -15,6 +15,7 @@ import { HabitModal } from "@/app/tidy-guild/habit-modal";
 import { TidyGuildHistory } from "@/app/tidy-guild/tidy-guild-history";
 import { TidyQuestSections } from "@/app/tidy-guild/tidy-quest-sections";
 import { TaskModal } from "@/app/tidy-guild/task-modal";
+import { TidyCategoriesManager } from "@/app/tidy-guild/tidy-categories-manager";
 import { HABIT_INCUBATOR_MAX } from "@/lib/tidy/habit-constants";
 import { resolveActiveGoalReward } from "@/lib/tidy/active-goal";
 import type { TidyRewardTierFilter } from "@/lib/tidy/constants";
@@ -34,6 +35,7 @@ import {
   fetchRecentPointWins,
   toggleTidyTaskComplete,
 } from "@/lib/supabase/queries/tidy";
+import { syncTidyTaskCategory } from "@/lib/supabase/queries/tidy-categories";
 import { updateTidyPointLogCreatedAt } from "@/lib/supabase/queries/tidy-point-log-date";
 import {
   undoLatestAnytimeClaim,
@@ -59,6 +61,7 @@ import {
 } from "@/lib/supabase/queries/tidy-goals";
 import type { TidyGoalProgress } from "@/lib/supabase/types/tidy-goals";
 import type { TidyHabitRow } from "@/lib/supabase/types/tidy-habit";
+import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
 import type {
   TidyGuildSnapshot,
   TidyPointWin,
@@ -86,6 +89,7 @@ type TidyGuildDashboardProps = {
 
 export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
   const [tasks, setTasks] = useState(initial.tasks);
+  const [categories, setCategories] = useState<TidyCategory[]>(initial.categories ?? []);
   const [rewards, setRewards] = useState(initial.rewards);
   const [pointBalance, setPointBalance] = useState(initial.pointBalance);
   const [recentPointWins, setRecentPointWins] = useState<TidyPointWin[]>(
@@ -243,6 +247,45 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
       return next;
     });
   }, []);
+
+  const handleTaskCategoryChange = useCallback(
+    async (task: TidyTask, categoryId: string, selectedCategory?: TidyCategory) => {
+      const category = selectedCategory ?? categories.find((entry) => entry.id === categoryId);
+      if (!category) {
+        showToast("Choose a valid icon category.");
+        return;
+      }
+      const supabase = createBrowserClientInstance();
+      const { error } = await syncTidyTaskCategory(
+        supabase,
+        task.id,
+        category.id,
+        task.title,
+      );
+      if (error) {
+        showToast(formatSupabaseError(error) || "Could not update category.");
+        return;
+      }
+      setTasks((current) =>
+        current.map((entry) =>
+          entry.id === task.id
+            ? { ...entry, category_id: category.id, icon_key: category.icon_key }
+            : entry,
+        ),
+      );
+      void refreshRecentWins();
+      bumpProgressStats();
+      void refreshWeeklySchedule();
+      void revalidateAfterTidyPoints();
+    },
+    [
+      categories,
+      bumpProgressStats,
+      refreshRecentWins,
+      refreshWeeklySchedule,
+      showToast,
+    ],
+  );
 
   const handleChangePointLogDate = useCallback(
     async (
@@ -738,6 +781,24 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
         <section className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold text-zinc-900">Quests</h2>
+            <TidyCategoriesManager
+              categories={categories}
+              onChange={(next) => {
+                setCategories(next);
+                setTasks((current) =>
+                  current.map((task) => {
+                    const category = next.find((entry) => entry.id === task.category_id);
+                    return category ? { ...task, icon_key: category.icon_key } : task;
+                  }),
+                );
+              }}
+              onHistoryRefresh={() => {
+                void refreshRecentWins();
+                bumpProgressStats();
+                void refreshWeeklySchedule();
+                void revalidateAfterTidyPoints();
+              }}
+            />
             <button
               type="button"
               onClick={() => setTaskModal("new")}
@@ -766,6 +827,8 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
             todayDateIso={liveTodayDateIso}
             logDateYmd={logDateYmd}
             onLogDateChange={setLogDateYmd}
+            categories={categories}
+            onCategoriesChange={setCategories}
             onEarned={({ points, balance, task, taskId, dateYmd }) => {
               setPointBalance(balance);
               pulseBalance();
@@ -795,6 +858,11 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
 
           <TidyQuestSections
             tasks={tasks}
+            categories={categories}
+            onCategoryChange={(task, categoryId, category) =>
+              void handleTaskCategoryChange(task, categoryId, category)
+            }
+            onCategoriesChange={setCategories}
             quickWinsOnly={quickWinsOnly}
             weekStart={questWeekStart}
             todayDateIso={liveTodayDateIso}
@@ -901,6 +969,8 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
       <TaskModal
         open={taskModal !== null}
         task={taskModal === "new" ? null : taskModal}
+        categories={categories}
+        onCategoriesChange={setCategories}
         onClose={() => setTaskModal(null)}
         onSaved={(task) => {
           setTasks((prev) => {

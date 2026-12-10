@@ -36,6 +36,7 @@ import type {
   ApothecaryBlendRow,
   ApothecaryBulkUpdatePatch,
   ApothecaryCsvImportRow,
+  ApothecaryDiffuseLog,
   ApothecaryNoteTier,
   ApothecaryOilInput,
   ApothecaryOilRow,
@@ -84,6 +85,15 @@ function formatRecipe(recipe: ApothecaryBlendOil[]) {
   return recipe
     .map((item) => `${item.drops} ${item.drops === 1 ? "drop" : "drops"} ${item.oil_name}`)
     .join(" · ");
+}
+
+function formatDiffuseTimestamp(value: string) {
+  return new Date(value).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function buildRecipe(oils: ApothecaryOilRow[]): ApothecaryBlendOil[] {
@@ -171,6 +181,7 @@ function Pill({
 
 function OilCard({
   oil,
+  diffuseCount,
   selected,
   onToggleSelect,
   onEdit,
@@ -183,6 +194,7 @@ function OilCard({
   busy,
 }: {
   oil: ApothecaryOilRow;
+  diffuseCount: number;
   selected: boolean;
   onToggleSelect: () => void;
   onEdit: () => void;
@@ -245,6 +257,11 @@ function OilCard({
               <h3 className="truncate font-serif text-lg leading-tight text-zinc-900">
                 {oil.name}
               </h3>
+              {diffuseCount > 0 ? (
+                <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                  Diffused {diffuseCount}×
+                </span>
+              ) : null}
             </div>
             <span className="shrink-0 rounded-md border border-stone-200 px-2 py-1 font-mono text-[9px] tracking-wide text-stone-500 uppercase">
               {oil.note_tier ?? "No tier"}
@@ -374,6 +391,10 @@ export function ApothecaryDashboard({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [segment, setSegment] = useState<Segment>("all");
   const [runningLowOnly, setRunningLowOnly] = useState(false);
+  const [oilSort, setOilSort] = useState<"name" | "most-diffused">("name");
+  const [oilDiffuseStats, setOilDiffuseStats] = useState(initial.oilDiffuseStats);
+  const [blendDiffuseCounts, setBlendDiffuseCounts] = useState(initial.blendDiffuseCounts);
+  const [recentDiffuseLogs, setRecentDiffuseLogs] = useState(initial.recentDiffuseLogs);
   const [allOilDetailsExpanded, setAllOilDetailsExpanded] = useState(true);
   const [oilDetailOverrides, setOilDetailOverrides] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
@@ -435,11 +456,12 @@ export function ApothecaryDashboard({
     Boolean(query.trim()) ||
     Boolean(brandFilter || setFilter || moodFilter || scentFilter) ||
     runningLowOnly ||
-    segment !== "all";
+    segment !== "all" ||
+    oilSort !== "name";
 
   const visibleOils = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
-    return oils.filter((oil) => {
+    const filtered = oils.filter((oil) => {
       if (segment !== "all" && oil.status !== segment) return false;
       if (runningLowOnly && !oil.is_running_low) return false;
       if (brandFilter && oil.brand !== brandFilter) return false;
@@ -455,7 +477,27 @@ export function ApothecaryDashboard({
         ...oil.scent_types,
       ].some((value) => value.toLocaleLowerCase().includes(needle));
     });
-  }, [oils, segment, runningLowOnly, brandFilter, setFilter, moodFilter, scentFilter, query]);
+    return filtered.sort((a, b) => {
+      if (oilSort === "most-diffused") {
+        const countDifference =
+          (oilDiffuseStats[b.id]?.diffuseCount ?? 0) -
+          (oilDiffuseStats[a.id]?.diffuseCount ?? 0);
+        if (countDifference) return countDifference;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [
+    oils,
+    segment,
+    runningLowOnly,
+    brandFilter,
+    setFilter,
+    moodFilter,
+    scentFilter,
+    query,
+    oilSort,
+    oilDiffuseStats,
+  ]);
   const allVisibleSelected =
     visibleOils.length > 0 &&
     visibleOils.every((oil) => selectedIds.has(oil.id));
@@ -627,7 +669,7 @@ export function ApothecaryDashboard({
       isSavedFormula,
     });
     setBusyAction(null);
-    if (result.error || !result.data) {
+    if (!result.data) {
       showFeedback(formatSupabaseError(result.error ?? "Could not save this blend."), true);
       return false;
     }
@@ -642,9 +684,52 @@ export function ApothecaryDashboard({
         );
       return [savedBlend, ...updated];
     });
+    if (result.diffuseLog) {
+      const loggedOils = [...new Set(result.diffuseLog.oil_ids)];
+      setOilDiffuseStats((current) => {
+        const next = { ...current };
+        for (const oilId of loggedOils) {
+          const previous = next[oilId] ?? {
+            diffuseCount: 0,
+            lastDiffusedAt: null,
+          };
+          next[oilId] = {
+            diffuseCount: previous.diffuseCount + 1,
+            lastDiffusedAt: result.diffuseLog!.diffused_at,
+          };
+        }
+        return next;
+      });
+      setBlendDiffuseCounts((current) => ({
+        ...current,
+        [savedBlend.id]: (current[savedBlend.id] ?? 0) + 1,
+      }));
+      setRecentDiffuseLogs((current) => [
+        result.diffuseLog!,
+        ...current.filter((log) => log.id !== result.diffuseLog!.id),
+      ].slice(0, 10));
+    }
     setBlendTitle("");
-    showFeedback(setActive ? `${savedBlend.title} is now in the diffuser.` : "Blend saved to your shelf.");
+    if (result.error) {
+      showFeedback(
+        `${savedBlend.title} is in the diffuser, but its diffuse session could not be recorded: ${formatSupabaseError(result.error)}`,
+        true,
+      );
+    } else {
+      showFeedback(setActive ? `${savedBlend.title} is now in the diffuser.` : "Blend saved to your shelf.");
+    }
     return true;
+  }
+
+  async function diffuseAgain(log: ApothecaryDiffuseLog) {
+    const existingBlend = blends.find((blend) => blend.id === log.blend_id);
+    await persistBlend(
+      log.title,
+      log.recipe,
+      true,
+      existingBlend?.id,
+      existingBlend?.is_saved_formula ?? log.recipe.length > 1,
+    );
   }
 
   async function loadOilsInDiffuser(selected: ApothecaryOilRow[]) {
@@ -800,6 +885,7 @@ export function ApothecaryDashboard({
     setSetFilter("");
     setMoodFilter("");
     setScentFilter("");
+    setOilSort("name");
   }
 
   return (
@@ -865,6 +951,10 @@ export function ApothecaryDashboard({
                     <p className="mt-1 text-xs leading-relaxed text-stone-600">
                       {formatRecipe(activeBlend.recipe)}
                     </p>
+                    <p className="mt-1 text-[10px] text-stone-500">
+                      Diffused {blendDiffuseCounts[activeBlend.id] ?? 0}{" "}
+                      {(blendDiffuseCounts[activeBlend.id] ?? 0) === 1 ? "time" : "times"}
+                    </p>
                     <button
                       type="button"
                       onClick={() => void clearDiffuser()}
@@ -880,6 +970,42 @@ export function ApothecaryDashboard({
                   </p>
                 )}
               </div>
+              <details className="mb-4 rounded-xl border border-stone-100 bg-white/70 px-3 py-2">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[11px] font-medium text-stone-600">
+                  <span>
+                    Recent Diffuse Log
+                    <span className="ml-1.5 text-stone-400">({recentDiffuseLogs.length})</span>
+                  </span>
+                  <ChevronDown className="size-3.5 shrink-0 text-stone-400" aria-hidden />
+                </summary>
+                {recentDiffuseLogs.length ? (
+                  <ul className="mt-2 space-y-2 border-t border-stone-100 pt-2">
+                    {recentDiffuseLogs.slice(0, 5).map((log) => (
+                      <li
+                        key={log.id}
+                        className="flex items-center justify-between gap-2 text-[10px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-stone-700">{log.title}</p>
+                          <p className="text-stone-400">{formatDiffuseTimestamp(log.diffused_at)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void diffuseAgain(log)}
+                          disabled={busyAction === "blend"}
+                          className="shrink-0 rounded-full px-2 py-1 font-medium text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          Diffuse Again
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 border-t border-stone-100 pt-2 text-[10px] text-stone-400">
+                    Your diffuser sessions will appear here.
+                  </p>
+                )}
+              </details>
               <div className="mt-auto space-y-2">
                 <button
                   type="button"
@@ -1288,6 +1414,17 @@ export function ApothecaryDashboard({
                 />
                 {allOilDetailsExpanded ? "Collapse details" : "Expand details"}
               </button>
+              <select
+                aria-label="Sort oils"
+                value={oilSort}
+                onChange={(event) =>
+                  setOilSort(event.target.value as "name" | "most-diffused")
+                }
+                className={`${inputClass} w-auto py-1.5 text-xs`}
+              >
+                <option value="name">Shelf order</option>
+                <option value="most-diffused">Most Diffused</option>
+              </select>
               <button
                 type="button"
                 onClick={() => setRunningLowOnly((current) => !current)}
@@ -1350,6 +1487,7 @@ export function ApothecaryDashboard({
                 <OilCard
                   key={oil.id}
                   oil={oil}
+                  diffuseCount={oilDiffuseStats[oil.id]?.diffuseCount ?? 0}
                   selected={selectedIds.has(oil.id)}
                   onToggleSelect={() => toggleOilSelection(oil.id)}
                   detailsCollapsed={

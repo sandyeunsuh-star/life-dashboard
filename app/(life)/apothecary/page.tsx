@@ -21,6 +21,9 @@ export default async function ApothecaryPage() {
         result.data ?? {
           oils: [],
           blends: [],
+          oilDiffuseStats: {},
+          blendDiffuseCounts: {},
+          recentDiffuseLogs: [],
           ritualLoggedToday: false,
           todayDate: todayLocalDateIso(),
         }

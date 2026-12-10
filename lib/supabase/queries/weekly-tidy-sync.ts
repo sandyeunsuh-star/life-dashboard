@@ -44,6 +44,8 @@ async function logWeeklyTaskPoints(
     weekly_task_id: task.id,
     task_id: task.tidy_task_id ?? null,
     tidy_task_id: task.tidy_task_id ?? null,
+    category_id: task.category_id ?? null,
+    task_title: task.text,
     reason,
     note: reason,
   });
@@ -562,6 +564,7 @@ export async function sendTidyTaskToWeekly(
     checked: false,
     points: input.tidyTask.points,
     tidy_task_id: input.tidyTask.id,
+    category_id: input.tidyTask.category_id ?? undefined,
   });
 
   const nextDays = cloneDays(plan.days);
