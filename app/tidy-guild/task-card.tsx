@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarPlus, ChevronDown, MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { CalendarPlus, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { TidyCategorySelector } from "@/app/tidy-guild/tidy-category-selector";
+import { TaskOverflowMenu } from "@/app/tidy-guild/task-overflow-menu";
 import { QuestBackdateInline } from "@/app/tidy-guild/quest-backdate-inline";
 import { TidyIconBadge } from "@/app/tidy-guild/tidy-icon-picker";
 import {
@@ -263,39 +264,23 @@ function TaskCardHeader({
             {task.title}
           </p>
         </div>
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
-            aria-label={`More actions for ${task.title}`}
-            aria-expanded={menuOpen}
-          >
-            <MoreVertical className="size-4" />
-          </button>
-          {menuOpen ? (
-            <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg">
-              <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Icon category</span>
-              <TidyCategorySelector
-                categories={categories}
-                value={task.category_id ?? ""}
-                onChange={(id, selected) => { onCategoryChange(id, selected); setMenuOpen(false); }}
-                onCategoriesChange={onCategoriesChange}
-              />
-              {hasBackdate ? (
-                <button type="button" onClick={() => { setMenuOpen(false); onBackdateToggle(); }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50">
-                  <CalendarPlus className="size-3.5" /> Backdate
-                </button>
-              ) : null}
-              <button type="button" onClick={() => { setMenuOpen(false); onEdit(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50">
-                <Pencil className="size-3.5" /> Edit
-              </button>
-              <button type="button" onClick={() => { setMenuOpen(false); onDelete(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-red-700 hover:bg-red-50">
-                <Trash2 className="size-3.5" /> Delete
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <TaskOverflowMenu
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          triggerLabel={`More actions for ${task.title}`}
+        >
+          <TaskOverflowMenuBody
+            task={task}
+            categories={categories}
+            onCategoryChange={onCategoryChange}
+            onCategoriesChange={onCategoriesChange}
+            hasBackdate={hasBackdate}
+            onClose={() => setMenuOpen(false)}
+            onBackdateToggle={onBackdateToggle}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        </TaskOverflowMenu>
       </div>
       <div className="mt-2.5 flex items-center justify-between gap-2">
         {claimCount > 0 ? (
@@ -345,25 +330,99 @@ function TaskCardHeader({
           ) : null}
         </div>
       </div>
-      <div className="relative shrink-0">
-        <button type="button" onClick={() => setMenuOpen((open) => !open)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" aria-label={`More actions for ${task.title}`} aria-expanded={menuOpen}>
-          <MoreVertical className="size-4" />
-        </button>
-        {menuOpen ? (
-          <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-zinc-200 bg-white p-2 text-sm shadow-lg">
-            <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Icon category</span>
-            <TidyCategorySelector
-              categories={categories}
-              value={task.category_id ?? ""}
-              onChange={(id, selected) => { onCategoryChange(id, selected); setMenuOpen(false); }}
-              onCategoriesChange={onCategoriesChange}
-            />
-            {hasBackdate ? <button type="button" onClick={() => { setMenuOpen(false); onBackdateToggle(); }} className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50"><CalendarPlus className="size-3.5" /> Backdate</button> : null}
-            <button type="button" onClick={() => { setMenuOpen(false); onEdit(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50"><Pencil className="size-3.5" /> Edit</button>
-            <button type="button" onClick={() => { setMenuOpen(false); onDelete(); }} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-red-700 hover:bg-red-50"><Trash2 className="size-3.5" /> Delete</button>
-          </div>
-        ) : null}
-      </div>
+      <TaskOverflowMenu
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        triggerLabel={`More actions for ${task.title}`}
+        triggerClassName="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+      >
+        <TaskOverflowMenuBody
+          task={task}
+          categories={categories}
+          onCategoryChange={onCategoryChange}
+          onCategoriesChange={onCategoriesChange}
+          hasBackdate={hasBackdate}
+          onClose={() => setMenuOpen(false)}
+          onBackdateToggle={onBackdateToggle}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      </TaskOverflowMenu>
     </div>
+  );
+}
+
+function TaskOverflowMenuBody({
+  task,
+  categories,
+  onCategoryChange,
+  onCategoriesChange,
+  hasBackdate,
+  onClose,
+  onBackdateToggle,
+  onEdit,
+  onDelete,
+}: {
+  task: TidyTask;
+  categories: TidyCategory[];
+  onCategoryChange: (categoryId: string, category?: TidyCategory) => void;
+  onCategoriesChange: (categories: TidyCategory[]) => void;
+  hasBackdate: boolean;
+  onClose: () => void;
+  onBackdateToggle: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <span className="mb-1 block px-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+        Icon category
+      </span>
+      <TidyCategorySelector
+        layout="menu"
+        categories={categories}
+        value={task.category_id ?? ""}
+        onChange={(id, selected) => {
+          onCategoryChange(id, selected);
+          onClose();
+        }}
+        onCategoriesChange={onCategoriesChange}
+      />
+      {hasBackdate ? (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onClose();
+            onBackdateToggle();
+          }}
+          className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50"
+        >
+          <CalendarPlus className="size-3.5 shrink-0" /> Backdate
+        </button>
+      ) : null}
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onClose();
+          onEdit();
+        }}
+        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-zinc-700 hover:bg-zinc-50"
+      >
+        <Pencil className="size-3.5 shrink-0" /> Edit
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onClose();
+          onDelete();
+        }}
+        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-red-700 hover:bg-red-50"
+      >
+        <Trash2 className="size-3.5 shrink-0" /> Delete
+      </button>
+    </>
   );
 }

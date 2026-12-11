@@ -5,6 +5,8 @@ import Papa from "papaparse";
 import { FileUp, X } from "lucide-react";
 
 import { formatSupabaseError } from "@/lib/supabase/errors";
+import { createCustomFieldDef } from "@/lib/inventory/custom-field-defs";
+import { normalizeInventoryPurchaseDate } from "@/lib/inventory/purchase-date";
 import type {
   InventoryCollection,
   InventoryCustomFieldDef,
@@ -13,7 +15,16 @@ import type {
 } from "@/lib/supabase/types/inventory";
 
 type CsvRow = Record<string, string>;
-type ColumnTarget = "name" | "status" | "photo" | "tags" | "notes" | "skip" | `custom:${string}` | `new:${string}`;
+type ColumnTarget =
+  | "name"
+  | "status"
+  | "photo"
+  | "tags"
+  | "notes"
+  | "purchase_date"
+  | "skip"
+  | `custom:${string}`
+  | `new:${string}`;
 
 function guessTarget(header: string, fields: InventoryCustomFieldDef[]): ColumnTarget {
   const normalized = header.trim().toLowerCase();
@@ -22,6 +33,8 @@ function guessTarget(header: string, fields: InventoryCustomFieldDef[]): ColumnT
   if (["photo", "photo url", "image", "image url", "url"].includes(normalized)) return "photo";
   if (normalized === "tags" || normalized === "tag") return "tags";
   if (normalized === "notes" || normalized === "note" || normalized === "description") return "notes";
+  if (normalized === "purchase date" || normalized === "purchase_date" || normalized === "purchased")
+    return "purchase_date";
   const field = fields.find((entry) => entry.label.trim().toLowerCase() === normalized);
   return field ? `custom:${field.id}` : "skip";
 }
@@ -75,6 +88,7 @@ export function InventoryCsvImportModal({
         color_hex: null,
         tags: [],
         notes: null,
+        purchase_date: null,
         custom_fields: {},
       };
       for (const header of headers) {
@@ -85,6 +99,8 @@ export function InventoryCsvImportModal({
         else if (target === "photo") mapped.image_url = value;
         else if (target === "tags") mapped.tags = splitTags(value);
         else if (target === "notes") mapped.notes = value;
+        else if (target === "purchase_date")
+          mapped.purchase_date = normalizeInventoryPurchaseDate(value);
         else {
           const fieldId = target.startsWith("custom:")
             ? target.slice("custom:".length)
@@ -129,7 +145,7 @@ export function InventoryCsvImportModal({
       const label = target.slice("new:".length);
       let field = fields.find((entry) => entry.label.toLowerCase() === label.toLowerCase());
       if (!field) {
-        field = { id: crypto.randomUUID(), label };
+        field = createCustomFieldDef({ label });
         setFields((current) => [...current, field!]);
       }
       setMapping((current) => ({ ...current, [header]: `custom:${field!.id}` }));
@@ -183,7 +199,7 @@ export function InventoryCsvImportModal({
                       <td className="px-3 py-2.5">
                         <select value={mapping[header] ?? "skip"} onChange={(event) => selectTarget(header, event.target.value as ColumnTarget)} className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-2 text-xs text-zinc-800 outline-none focus:border-zinc-400">
                           <optgroup label="Built-in fields">
-                            <option value="name">Name</option><option value="status">Status (Owned/Wishlist)</option><option value="photo">Photo URL</option><option value="tags">Tags</option><option value="notes">Notes</option>
+                            <option value="name">Name</option><option value="status">Status (Owned/Wishlist)</option><option value="photo">Photo URL</option><option value="tags">Tags</option><option value="purchase_date">Purchase Date</option><option value="notes">Notes</option>
                           </optgroup>
                           {fields.length ? <optgroup label="Custom fields">{fields.map((field) => <option key={field.id} value={`custom:${field.id}`}>{field.label}</option>)}</optgroup> : null}
                           <optgroup label="Other"><option value={`new:${header}`}>+ Create new custom field (“{header}”)</option><option value="skip">Skip column</option></optgroup>

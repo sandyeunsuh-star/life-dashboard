@@ -1,8 +1,12 @@
 export type InventoryStatus = "owned" | "wishlist";
 
+export type InventoryCustomFieldType = "text" | "dropdown" | "date";
+
 export type InventoryCustomFieldDef = {
   id: string;
   label: string;
+  type: InventoryCustomFieldType;
+  options?: string[];
 };
 
 export type InventoryCollection = {
@@ -31,6 +35,8 @@ export type InventoryItem = {
   color_hex: string | null;
   tags: string[];
   notes: string | null;
+  /** Local calendar date (YYYY-MM-DD). */
+  purchase_date?: string | null;
   custom_fields: Record<string, string>;
   created_at: string;
   updated_at: string;
@@ -53,5 +59,6 @@ export type InventoryItemInput = Pick<
   | "color_hex"
   | "tags"
   | "notes"
+  | "purchase_date"
   | "custom_fields"
 >;

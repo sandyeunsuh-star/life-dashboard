@@ -16,12 +16,14 @@ export function TidyCategorySelector({
   onChange,
   onCategoriesChange,
   onCategoriesRefresh,
+  layout = "inline",
 }: {
   categories: TidyCategory[];
   value: string;
   onChange: (categoryId: string, category?: TidyCategory) => void;
   onCategoriesChange: (categories: TidyCategory[]) => void;
   onCategoriesRefresh?: () => void;
+  layout?: "inline" | "menu";
 }) {
   const [creating, setCreating] = useState(false);
   const [label, setLabel] = useState("");
@@ -50,35 +52,65 @@ export function TidyCategorySelector({
     setError(null);
   }
 
+  const rootClass =
+    layout === "menu"
+      ? "flex w-full min-w-0 flex-col gap-2"
+      : "flex flex-wrap items-center gap-2";
+
+  const selectRowClass =
+    layout === "menu"
+      ? "flex w-full min-w-0 items-center gap-2"
+      : "contents";
+
+  const actionsClass =
+    layout === "menu"
+      ? "flex w-full min-w-0 flex-col gap-1.5"
+      : "contents";
+
+  const addButtonClass =
+    layout === "menu"
+      ? "inline-flex h-9 w-full min-w-0 items-center justify-center gap-1 rounded-lg border border-dashed border-zinc-300 px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+      : "inline-flex h-9 items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50";
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {selected ? <TidyIconBadge iconKey={selected.icon_key} colorToken={selected.color_token} size="sm" /> : null}
-      <select
-        value={value}
-        onChange={(event) => {
-          const category = categories.find((entry) => entry.id === event.target.value);
-          if (category) onChange(category.id, category);
-        }}
-        className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2 text-sm text-zinc-800"
-        aria-label="Icon category"
-      >
-        {categories.map((category) => (
-          <option key={category.id} value={category.id}>{category.label}</option>
-        ))}
-      </select>
-      <TidyCategoriesManager
-        variant="compact"
-        categories={categories}
-        onChange={onCategoriesChange}
-        onHistoryRefresh={() => onCategoriesRefresh?.()}
-      />
-      <button
-        type="button"
-        onClick={() => setCreating(true)}
-        className="inline-flex h-9 items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-      >
-        <Plus className="size-3.5" /> Add new icon
-      </button>
+    <div className={rootClass}>
+      <div className={selectRowClass}>
+        {selected ? (
+          <TidyIconBadge
+            iconKey={selected.icon_key}
+            colorToken={selected.color_token}
+            size="sm"
+          />
+        ) : null}
+        <select
+          value={value}
+          onChange={(event) => {
+            const category = categories.find(
+              (entry) => entry.id === event.target.value,
+            );
+            if (category) onChange(category.id, category);
+          }}
+          className="h-9 min-w-0 flex-1 truncate rounded-lg border border-zinc-200 bg-white px-2 text-sm text-zinc-800"
+          aria-label="Icon category"
+        >
+          {categories.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className={actionsClass}>
+        <TidyCategoriesManager
+          variant={layout === "menu" ? "menu" : "compact"}
+          categories={categories}
+          onChange={onCategoriesChange}
+          onHistoryRefresh={() => onCategoriesRefresh?.()}
+        />
+        <button type="button" onClick={() => setCreating(true)} className={addButtonClass}>
+          <Plus className="size-3.5 shrink-0" /> Add new icon
+        </button>
+      </div>
       {creating ? (
         <div className="fixed inset-0 z-[90] flex items-center justify-center p-3">
           <button type="button" className="absolute inset-0 bg-zinc-950/30" onClick={() => setCreating(false)} aria-label="Close new category" />

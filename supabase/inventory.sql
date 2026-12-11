@@ -32,6 +32,8 @@ create table if not exists public.inventory_items (
     references public.inventory_collections (id, user_id) on delete cascade
 );
 
+alter table public.inventory_items add column if not exists purchase_date date;
+
 create index if not exists inventory_collections_user_created_idx
   on public.inventory_collections (user_id, created_at desc);
 create index if not exists inventory_items_user_collection_created_idx

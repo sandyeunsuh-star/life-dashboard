@@ -2,9 +2,16 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import { logSupabaseError } from "@/lib/supabase/errors";
 import { requireAuthUser } from "@/lib/supabase/require-auth-user";
+import {
+  applyCustomFieldStorageKeyChanges,
+  normalizeCustomFieldDefs,
+  reconcileCustomFieldDefinitions,
+} from "@/lib/inventory/custom-field-defs";
+import { normalizeInventoryPurchaseDate } from "@/lib/inventory/purchase-date";
 import type {
   InventoryCollection,
   InventoryCollectionInput,
+  InventoryCustomFieldDef,
   InventoryItem,
   InventoryItemInput,
 } from "@/lib/supabase/types/inventory";
@@ -12,7 +19,14 @@ import type {
 const COLLECTION_SELECT =
   "id, user_id, title, subtitle, description, icon, cover_image_url, custom_field_defs, created_at, updated_at";
 const ITEM_SELECT =
-  "id, user_id, collection_id, name, status, quantity, has_scraps, scrap_note, image_url, color_hex, tags, notes, custom_fields, created_at, updated_at";
+  "id, user_id, collection_id, name, status, quantity, has_scraps, scrap_note, image_url, color_hex, tags, notes, purchase_date, custom_fields, created_at, updated_at";
+
+function normalizeInventoryCollection(row: InventoryCollection): InventoryCollection {
+  return {
+    ...row,
+    custom_field_defs: normalizeCustomFieldDefs(row.custom_field_defs),
+  };
+}
 
 function normalizeInventoryItem(row: InventoryItem): InventoryItem {
   const status = row.status === "wishlist" ? "wishlist" : "owned";
@@ -23,6 +37,7 @@ function normalizeInventoryItem(row: InventoryItem): InventoryItem {
       quantity: 0,
       has_scraps: false,
       scrap_note: null,
+      purchase_date: normalizeInventoryPurchaseDate(row.purchase_date ?? null),
     };
   }
   const quantity = Number.isFinite(row.quantity) ? row.quantity : 1;
@@ -32,6 +47,7 @@ function normalizeInventoryItem(row: InventoryItem): InventoryItem {
     quantity: quantity < 0 ? 0 : quantity,
     has_scraps: Boolean(row.has_scraps),
     scrap_note: row.scrap_note?.trim() || null,
+    purchase_date: normalizeInventoryPurchaseDate(row.purchase_date ?? null),
   };
 }
 
@@ -95,7 +111,9 @@ export async function fetchInventorySnapshot(supabase: SupabaseClient) {
 
   return {
     data: {
-      collections: collectionsResult.data ?? [],
+      collections: (collectionsResult.data ?? []).map((row) =>
+        normalizeInventoryCollection(row),
+      ),
       items: (itemsResult.data ?? []).map((row) => normalizeInventoryItem(row)),
     },
     error: null,
@@ -123,7 +141,7 @@ export async function saveInventoryCollection(
     description: input.description?.trim() || null,
     icon: input.icon?.trim() || null,
     cover_image_url: input.cover_image_url?.trim() || null,
-    custom_field_defs: input.custom_field_defs,
+    custom_field_defs: normalizeCustomFieldDefs(input.custom_field_defs),
     updated_at: new Date().toISOString(),
   };
   const result = id
@@ -145,7 +163,107 @@ export async function saveInventoryCollection(
     logSupabaseError("saveInventoryCollection", result.error);
     return { data: null, error: result.error };
   }
-  return { data: result.data, error: null };
+  return {
+    data: result.data ? normalizeInventoryCollection(result.data) : null,
+    error: null,
+  };
+}
+
+function customFieldsEqual(
+  left: Record<string, string>,
+  right: Record<string, string>,
+): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) => left[key] === right[key]);
+}
+
+export async function saveInventoryCollectionCustomFieldDefs(
+  supabase: SupabaseClient,
+  collectionId: string,
+  previousDefs: InventoryCustomFieldDef[],
+  nextDefs: InventoryCustomFieldDef[],
+) {
+  const { user, error: userError } = await requireAuthUser(supabase);
+  if (userError || !user) return { data: null, error: authError(userError) };
+
+  const previous = normalizeCustomFieldDefs(previousDefs);
+  const next = normalizeCustomFieldDefs(nextDefs);
+  const { definitions, removedKeys, keyMigrations } = reconcileCustomFieldDefinitions(
+    previous,
+    next,
+  );
+  const needsItemSync = removedKeys.length > 0 || keyMigrations.length > 0;
+
+  const collectionResult = await supabase
+    .from("inventory_collections")
+    .update({
+      custom_field_defs: definitions,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", collectionId)
+    .eq("user_id", user.id)
+    .select(COLLECTION_SELECT)
+    .single()
+    .returns<InventoryCollection>();
+  if (collectionResult.error) {
+    logSupabaseError("saveInventoryCollectionCustomFieldDefs", collectionResult.error);
+    return { data: null, error: collectionResult.error };
+  }
+
+  const updatedItems: InventoryItem[] = [];
+  if (needsItemSync) {
+    const itemsResult = await supabase
+      .from("inventory_items")
+      .select(ITEM_SELECT)
+      .eq("collection_id", collectionId)
+      .eq("user_id", user.id)
+      .returns<InventoryItem[]>();
+    if (itemsResult.error) {
+      logSupabaseError("saveInventoryCollectionCustomFieldDefs", itemsResult.error);
+      return { data: null, error: itemsResult.error };
+    }
+
+    for (const row of itemsResult.data ?? []) {
+      const item = normalizeInventoryItem(row);
+      const nextCustomFields = applyCustomFieldStorageKeyChanges(
+        item.custom_fields,
+        removedKeys,
+        keyMigrations,
+      );
+      if (customFieldsEqual(item.custom_fields, nextCustomFields)) continue;
+
+      const itemResult = await supabase
+        .from("inventory_items")
+        .update({
+          custom_fields: nextCustomFields,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", item.id)
+        .eq("user_id", user.id)
+        .select(ITEM_SELECT)
+        .single()
+        .returns<InventoryItem>();
+      if (itemResult.error) {
+        logSupabaseError("saveInventoryCollectionCustomFieldDefs", itemResult.error);
+        return { data: null, error: itemResult.error };
+      }
+      if (itemResult.data) {
+        updatedItems.push(normalizeInventoryItem(itemResult.data));
+      }
+    }
+  }
+
+  return {
+    data: {
+      collection: collectionResult.data
+        ? normalizeInventoryCollection(collectionResult.data)
+        : null,
+      updatedItems,
+    },
+    error: null,
+  };
 }
 
 export async function deleteInventoryCollection(
@@ -187,6 +305,7 @@ export async function saveInventoryItem(
     color_hex: input.color_hex?.trim() || null,
     tags: input.tags.map((tag) => tag.trim()).filter(Boolean),
     notes: input.notes?.trim() || null,
+    purchase_date: normalizeInventoryPurchaseDate(input.purchase_date ?? null),
     custom_fields: input.custom_fields,
     updated_at: new Date().toISOString(),
   };
@@ -290,6 +409,8 @@ export async function bulkInsertInventoryItems(
           name: row.name.trim(),
           status: row.status === "wishlist" ? "wishlist" : "owned",
           tags: row.tags.map((tag) => tag.trim()).filter(Boolean),
+          notes: row.notes?.trim() || null,
+          purchase_date: normalizeInventoryPurchaseDate(row.purchase_date ?? null),
         };
       }),
     )

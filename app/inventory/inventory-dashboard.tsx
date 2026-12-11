@@ -21,7 +21,9 @@ import {
   InventoryQuantityPill,
   InventoryScrapsBadge,
 } from "@/components/inventory/inventory-quantity-badges";
+import { InventoryItemsSortSelect } from "@/components/inventory/inventory-items-sort-select";
 import { InventoryItemThumbnail } from "@/components/inventory/inventory-item-thumbnail";
+import { InventoryPurchaseDateBadge } from "@/components/inventory/inventory-purchase-date-badge";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import {
@@ -29,18 +31,32 @@ import {
   deleteInventoryCollection,
   deleteInventoryItem,
   saveInventoryCollection,
+  saveInventoryCollectionCustomFieldDefs,
   saveInventoryItem,
 } from "@/lib/supabase/queries/inventory";
+import {
+  createCustomFieldDef,
+  formatInventoryCustomFieldDisplayValue,
+  optionsToCommaSeparated,
+  parseDropdownOptions,
+} from "@/lib/inventory/custom-field-defs";
 import {
   emptyInventoryCollectionFilters,
   filterInventoryCollections,
   inventoryStatsByCollection,
   type InventoryCollectionFilterState,
 } from "@/lib/inventory/filter-inventory-collections";
+import { formatInventoryPurchaseDate } from "@/lib/inventory/purchase-date";
+import {
+  sortInventoryItems,
+  type InventoryItemSort,
+} from "@/lib/inventory/sort-inventory-items";
+import { InventoryCustomFieldTypeToggle } from "@/components/inventory/inventory-custom-field-type-toggle";
 import type {
   InventoryCollection,
   InventoryCollectionInput,
   InventoryCustomFieldDef,
+  InventoryCustomFieldType,
   InventoryItem,
   InventoryItemInput,
   InventoryStatus,
@@ -99,6 +115,7 @@ export function InventoryDashboard({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | InventoryStatus>("all");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [itemSort, setItemSort] = useState<InventoryItemSort>("recently_added");
   const [view, setView] = useState<"grid" | "table">("grid");
   const [toast, setToast] = useState<string | null>(null);
   const activeCollection = collections.find((entry) => entry.id === activeCollectionId) ?? null;
@@ -175,12 +192,33 @@ export function InventoryDashboard({
     setItemModal(null);
   }
 
-  async function addCustomField(label: string) {
+  async function addCustomField(input: {
+    label: string;
+    type?: InventoryCustomFieldType;
+    options?: string[];
+  }) {
     if (!activeCollection) return null;
-    const field = { id: crypto.randomUUID(), label };
+    const field = createCustomFieldDef(input);
     try {
       const saved = await saveCollection(
         { ...activeCollection, custom_field_defs: [...activeCollection.custom_field_defs, field] },
+        activeCollection.id,
+      );
+      return saved.custom_field_defs.find((entry) => entry.id === field.id) ?? field;
+    } catch (error) {
+      showError(error);
+      return null;
+    }
+  }
+
+  async function updateCustomFieldDef(field: InventoryCustomFieldDef) {
+    if (!activeCollection) return null;
+    try {
+      const defs = activeCollection.custom_field_defs.map((entry) =>
+        entry.id === field.id ? field : entry,
+      );
+      const saved = await saveCollection(
+        { ...activeCollection, custom_field_defs: defs },
         activeCollection.id,
       );
       return saved.custom_field_defs.find((entry) => entry.id === field.id) ?? field;
@@ -222,14 +260,24 @@ export function InventoryDashboard({
   );
   const allTags = Array.from(new Set(activeItems.flatMap((item) => item.tags))).sort((a, b) => a.localeCompare(b));
   const detailSearch = search.trim().toLowerCase();
-  const filteredItems = activeItems.filter((item) => {
-    if (statusFilter !== "all" && item.status !== statusFilter) return false;
-    if (tagFilter && !item.tags.includes(tagFilter)) return false;
-    if (!detailSearch) return true;
-    return [
-      item.name, item.status, item.notes, ...item.tags, ...Object.values(item.custom_fields),
-    ].some((value) => value?.toLowerCase().includes(detailSearch));
-  });
+  const filteredItems = useMemo(() => {
+    const filtered = activeItems.filter((item) => {
+      if (statusFilter !== "all" && item.status !== statusFilter) return false;
+      if (tagFilter && !item.tags.includes(tagFilter)) return false;
+      if (!detailSearch) return true;
+      const purchaseLabel = formatInventoryPurchaseDate(item.purchase_date);
+      return [
+        item.name,
+        item.status,
+        item.notes,
+        item.purchase_date,
+        purchaseLabel,
+        ...item.tags,
+        ...Object.values(item.custom_fields),
+      ].some((value) => value?.toLowerCase().includes(detailSearch));
+    });
+    return sortInventoryItems(filtered, itemSort);
+  }, [activeItems, detailSearch, itemSort, statusFilter, tagFilter]);
 
   return (
     <main className="mx-auto w-full max-w-7xl px-3 py-6 pb-24 sm:px-6 sm:py-10">
@@ -277,6 +325,7 @@ export function InventoryDashboard({
                 setSearch("");
                 setStatusFilter("all");
                 setTagFilter(null);
+                setItemSort("recently_added");
               }}
               onEdit={(collection) =>
                 setCollectionForm({
@@ -312,6 +361,7 @@ export function InventoryDashboard({
                       setSearch("");
                       setStatusFilter("all");
                       setTagFilter(null);
+                      setItemSort("recently_added");
                     }}
                     className="group cursor-pointer overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-300 hover:shadow-sm"
                   >
@@ -367,6 +417,7 @@ export function InventoryDashboard({
               <span className="ml-1 h-5 border-l border-zinc-200" />
               <button type="button" onClick={() => setTagFilter(null)} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${tagFilter === null ? "border-zinc-300 bg-zinc-100 text-zinc-900" : "border-zinc-200 bg-white text-zinc-600"}`}>All tags</button>
               {allTags.map((tag) => <button key={tag} type="button" onClick={() => setTagFilter(tagFilter === tag ? null : tag)} className={`rounded-full border px-3 py-1.5 text-xs font-medium ${tagFilter === tag ? "border-zinc-700 bg-zinc-700 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50"}`}>{tag}</button>)}
+              <InventoryItemsSortSelect value={itemSort} onChange={setItemSort} />
               <span className="ml-auto flex rounded-lg border border-zinc-200 bg-white p-0.5">
                 <button type="button" onClick={() => setView("grid")} aria-label="Card grid view" aria-pressed={view === "grid"} className={`rounded-md p-1.5 ${view === "grid" ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 hover:text-zinc-700"}`}><Grid2X2 className="size-4" /></button>
                 <button type="button" onClick={() => setView("table")} aria-label="Compact table view" aria-pressed={view === "table"} className={`rounded-md p-1.5 ${view === "table" ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 hover:text-zinc-700"}`}><List className="size-4" /></button>
@@ -394,8 +445,17 @@ export function InventoryDashboard({
                         <StatusBadge status={item.status} />
                       </div>
                     </div>
-                    {item.tags.length ? <div className="mt-2 flex flex-wrap gap-1.5">{item.tags.map((tag) => <span key={tag} className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] text-zinc-600">{tag}</span>)}</div> : null}
-                    {activeCollection.custom_field_defs.some((field) => item.custom_fields[field.id]) ? <div className="mt-2 flex flex-wrap gap-1.5">{activeCollection.custom_field_defs.filter((field) => item.custom_fields[field.id]).map((field) => <span key={field.id} className="rounded-md bg-zinc-100 px-2 py-1 text-[10px] text-zinc-600">{field.label}: <span className="font-medium text-zinc-800">{item.custom_fields[field.id]}</span></span>)}</div> : null}
+                    {item.tags.length || item.purchase_date ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {item.tags.map((tag) => (
+                          <span key={tag} className="rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] text-zinc-600">
+                            {tag}
+                          </span>
+                        ))}
+                        <InventoryPurchaseDateBadge purchaseDate={item.purchase_date} />
+                      </div>
+                    ) : null}
+                    {activeCollection.custom_field_defs.some((field) => item.custom_fields[field.id]) ? <div className="mt-2 flex flex-wrap gap-1.5">{activeCollection.custom_field_defs.filter((field) => item.custom_fields[field.id]).map((field) => <span key={field.id} className="rounded-md bg-zinc-100 px-2 py-1 text-[10px] text-zinc-600">{field.label}: <span className="font-medium text-zinc-800">{formatInventoryCustomFieldDisplayValue(field, item.custom_fields[field.id])}</span></span>)}</div> : null}
                     {item.notes ? <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs leading-relaxed text-zinc-500">{item.notes}</p> : null}
                   </div>
                 </article>
@@ -404,7 +464,7 @@ export function InventoryDashboard({
           ) : (
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
               <table className="w-full min-w-[700px] text-left text-sm">
-                <thead className="bg-zinc-50 text-[11px] font-medium uppercase tracking-wide text-zinc-500"><tr><th className="w-12 px-3 py-3" /><th className="px-3 py-3">Name</th><th className="px-3 py-3">Qty</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Tags</th>{activeCollection.custom_field_defs.map((field) => <th key={field.id} className="px-3 py-3">{field.label}</th>)}<th className="px-3 py-3">Notes</th></tr></thead>
+                <thead className="bg-zinc-50 text-[11px] font-medium uppercase tracking-wide text-zinc-500"><tr><th className="w-12 px-3 py-3" /><th className="px-3 py-3">Name</th><th className="whitespace-nowrap px-3 py-3">Purchase Date</th><th className="px-3 py-3">Qty</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Tags</th>{activeCollection.custom_field_defs.map((field) => <th key={field.id} className="px-3 py-3">{field.label}</th>)}<th className="px-3 py-3">Notes</th></tr></thead>
                 <tbody className="divide-y divide-zinc-100">
                   {filteredItems.map((item) => <tr key={item.id} onClick={() => setItemModal(item)} className="cursor-pointer hover:bg-zinc-50">
                     <td className="px-3 py-3">
@@ -418,6 +478,9 @@ export function InventoryDashboard({
                       />
                     </td>
                     <td className="max-w-64 px-3 py-3 font-medium text-zinc-900">{item.name}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-xs text-zinc-600">
+                      {formatInventoryPurchaseDate(item.purchase_date) || "—"}
+                    </td>
                     <td className="px-3 py-3 text-xs tabular-nums text-zinc-700">
                       {item.status === "wishlist" ? "—" : (
                         <span className="inline-flex items-center gap-1">
@@ -428,7 +491,7 @@ export function InventoryDashboard({
                     </td>
                     <td className="px-3 py-3"><StatusBadge status={item.status} /></td>
                     <td className="max-w-48 px-3 py-3 text-xs text-zinc-600">{item.tags.join(", ") || "—"}</td>
-                    {activeCollection.custom_field_defs.map((field) => <td key={field.id} className="max-w-40 px-3 py-3 text-xs text-zinc-600">{item.custom_fields[field.id] || "—"}</td>)}
+                    {activeCollection.custom_field_defs.map((field) => <td key={field.id} className="max-w-40 px-3 py-3 text-xs text-zinc-600">{formatInventoryCustomFieldDisplayValue(field, item.custom_fields[field.id]) || "—"}</td>)}
                     <td className="max-w-64 truncate px-3 py-3 text-xs text-zinc-500">{item.notes || "—"}</td>
                   </tr>)}
                 </tbody>
@@ -458,8 +521,27 @@ export function InventoryDashboard({
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-zinc-900/30 p-0 sm:items-center sm:p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setManageFields(false); }}>
           <ManageFieldsModal collection={activeCollection} onClose={() => setManageFields(false)} onSave={async (definitions) => {
             try {
-              await saveCollection({ ...activeCollection, custom_field_defs: definitions }, activeCollection.id);
+              const result = await saveInventoryCollectionCustomFieldDefs(
+                supabase,
+                activeCollection.id,
+                activeCollection.custom_field_defs,
+                definitions,
+              );
+              if (result.error || !result.data?.collection) {
+                throw result.error ?? new Error("Could not save custom fields.");
+              }
+              const { collection, updatedItems } = result.data;
+              setCollections((current) =>
+                current.map((entry) => (entry.id === collection.id ? collection : entry)),
+              );
+              if (updatedItems.length) {
+                const byId = new Map(updatedItems.map((entry) => [entry.id, entry]));
+                setItems((current) =>
+                  current.map((entry) => byId.get(entry.id) ?? entry),
+                );
+              }
               setManageFields(false);
+              showToast("Custom fields saved.");
             } catch (error) { showError(error); }
           }} />
         </div>
@@ -473,6 +555,7 @@ export function InventoryDashboard({
         onSave={saveItem}
         onDelete={itemModal === "new" ? undefined : () => removeItem(itemModal)}
         onAddField={addCustomField}
+        onUpdateFieldDef={updateCustomFieldDef}
       /> : null}
       {activeCollection && csvOpen ? <InventoryCsvImportModal collection={activeCollection} onClose={() => setCsvOpen(false)} onImport={importItems} /> : null}
       {toast ? <div role="status" className="fixed bottom-5 left-1/2 z-[90] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-800 shadow-lg">{toast}</div> : null}
@@ -612,6 +695,18 @@ function CollectionListRowActions({
   );
 }
 
+function fieldsWithParsedOptionDrafts(
+  fields: InventoryCustomFieldDef[],
+  optionsDraftById: Record<string, string>,
+): InventoryCustomFieldDef[] {
+  return fields.map((field) => {
+    if (field.type !== "dropdown") return field;
+    const draft = optionsDraftById[field.id];
+    if (draft === undefined) return field;
+    return { ...field, options: parseDropdownOptions(draft) };
+  });
+}
+
 function ManageFieldsModal({
   collection,
   onClose,
@@ -622,25 +717,176 @@ function ManageFieldsModal({
   onSave: (definitions: InventoryCustomFieldDef[]) => Promise<void>;
 }) {
   const [fields, setFields] = useState(collection.custom_field_defs);
+  const [optionsDraftById, setOptionsDraftById] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const field of collection.custom_field_defs) {
+      if (field.type === "dropdown") {
+        initial[field.id] = optionsToCommaSeparated(field.options);
+      }
+    }
+    return initial;
+  });
   const [newLabel, setNewLabel] = useState("");
+  const [newType, setNewType] = useState<InventoryCustomFieldType>("text");
+  const [newOptionsText, setNewOptionsText] = useState("");
   const [busy, setBusy] = useState(false);
+
+  function patchField(id: string, patch: Partial<InventoryCustomFieldDef>) {
+    setFields((current) =>
+      current.map((entry) => {
+        if (entry.id !== id) return entry;
+        const next = { ...entry, ...patch };
+        if (next.type === "dropdown") {
+          return { ...next, type: "dropdown", options: next.options ?? [] };
+        }
+        if (next.type === "date") {
+          const { options: _options, ...dateField } = next;
+          return { ...dateField, type: "date" };
+        }
+        const { options: _options, ...textField } = next;
+        return { ...textField, type: "text" };
+      }),
+    );
+  }
+
+  function removeField(id: string, label: string) {
+    if (
+      !window.confirm(
+        `Remove “${label.trim() || "this field"}”? Saved values on every item in this collection will be deleted.`,
+      )
+    ) {
+      return;
+    }
+    setFields((current) => current.filter((entry) => entry.id !== id));
+    setOptionsDraftById((current) => {
+      const { [id]: _removed, ...rest } = current;
+      return rest;
+    });
+  }
+
+  function commitOptionsDraft(fieldId: string) {
+    const draft = optionsDraftById[fieldId];
+    if (draft === undefined) return;
+    const parsed = parseDropdownOptions(draft);
+    patchField(fieldId, { options: parsed });
+    setOptionsDraftById((current) => ({
+      ...current,
+      [fieldId]: optionsToCommaSeparated(parsed),
+    }));
+  }
 
   function addField() {
     const label = newLabel.trim();
     if (!label || fields.some((field) => field.label.toLowerCase() === label.toLowerCase())) return;
-    setFields((current) => [...current, { id: crypto.randomUUID(), label }]);
+    const created = createCustomFieldDef({
+      label,
+      type: newType,
+      options: newType === "dropdown" ? parseDropdownOptions(newOptionsText) : undefined,
+    });
+    setFields((current) => [...current, created]);
     setNewLabel("");
+    setNewType("text");
+    setNewOptionsText("");
   }
 
   return (
     <section className="w-full max-w-lg rounded-t-2xl border border-zinc-200 bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6" aria-label="Manage custom fields">
       <div className="mb-4 flex items-center justify-between"><div><h2 className="text-lg font-semibold text-zinc-900">Manage Fields</h2><p className="mt-1 text-xs text-zinc-500">Custom columns for {collection.title}</p></div><button type="button" onClick={onClose} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100" aria-label="Close"><X className="size-4" /></button></div>
-      <div className="max-h-72 space-y-2 overflow-y-auto">
-        {fields.map((field) => <div key={field.id} className="flex items-center gap-2"><input value={field.label} onChange={(event) => setFields((current) => current.map((entry) => entry.id === field.id ? { ...entry, label: event.target.value } : entry))} aria-label={`Rename ${field.label}`} className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400" /><button type="button" onClick={() => setFields((current) => current.filter((entry) => entry.id !== field.id))} className="rounded-lg p-2 text-zinc-500 hover:bg-rose-50 hover:text-rose-700" aria-label={`Delete ${field.label}`}><X className="size-4" /></button></div>)}
+      <div className="max-h-80 space-y-3 overflow-y-auto">
+        {fields.map((field) => (
+          <div key={field.id} className="space-y-2 rounded-xl border border-zinc-100 bg-zinc-50/50 p-3">
+            <div className="flex items-center gap-2">
+              <input
+                value={field.label}
+                onChange={(event) => patchField(field.id, { label: event.target.value })}
+                aria-label={`Rename ${field.label}`}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
+              />
+              <InventoryCustomFieldTypeToggle
+                value={field.type}
+                onChange={(type) => {
+                  patchField(field.id, {
+                    type,
+                    options: type === "dropdown" ? (field.options ?? []) : undefined,
+                  });
+                  if (type === "dropdown") {
+                    setOptionsDraftById((current) => ({
+                      ...current,
+                      [field.id]:
+                        current[field.id] ?? optionsToCommaSeparated(field.options),
+                    }));
+                  } else {
+                    setOptionsDraftById((current) => {
+                      const { [field.id]: _removed, ...rest } = current;
+                      return rest;
+                    });
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => removeField(field.id, field.label)}
+                className="rounded-lg p-2 text-zinc-500 hover:bg-rose-50 hover:text-rose-700"
+                aria-label={`Delete ${field.label}`}
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            {field.type === "dropdown" ? (
+              <input
+                value={optionsDraftById[field.id] ?? optionsToCommaSeparated(field.options)}
+                onChange={(event) =>
+                  setOptionsDraftById((current) => ({
+                    ...current,
+                    [field.id]: event.target.value,
+                  }))
+                }
+                onBlur={() => commitOptionsDraft(field.id)}
+                placeholder="Options (comma-separated), e.g. Blonde, Medium, Dark"
+                aria-label={`Options for ${field.label}`}
+                className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
+              />
+            ) : null}
+          </div>
+        ))}
         {!fields.length ? <p className="py-3 text-sm text-zinc-500">No custom fields yet.</p> : null}
       </div>
-      <div className="mt-4 flex gap-2"><input value={newLabel} onChange={(event) => setNewLabel(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addField(); } }} placeholder="New field name" className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400" /><button type="button" onClick={addField} className="inline-flex h-10 items-center gap-1 rounded-lg border border-zinc-200 px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50"><Plus className="size-4" /> Add</button></div>
-      <div className="mt-5 flex justify-end gap-2 border-t border-zinc-100 pt-4"><button type="button" onClick={onClose} className="h-10 rounded-lg border border-zinc-200 px-4 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancel</button><button type="button" disabled={busy || fields.some((field) => !field.label.trim())} onClick={() => { setBusy(true); void onSave(fields).finally(() => setBusy(false)); }} className="h-10 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">{busy ? "Saving…" : "Save fields"}</button></div>
+      <div className="mt-4 space-y-2 rounded-xl border border-dashed border-zinc-200 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={newLabel}
+            onChange={(event) => setNewLabel(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addField();
+              }
+            }}
+            placeholder="New field name"
+            className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400"
+          />
+          <InventoryCustomFieldTypeToggle value={newType} onChange={setNewType} />
+          <button
+            type="button"
+            onClick={addField}
+            className="inline-flex h-10 items-center gap-1 rounded-lg border border-zinc-200 px-3 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+          >
+            <Plus className="size-4" /> Add
+          </button>
+        </div>
+        {newType === "dropdown" ? (
+          <input
+            value={newOptionsText}
+            onChange={(event) => setNewOptionsText(event.target.value)}
+            onBlur={() =>
+              setNewOptionsText((current) => optionsToCommaSeparated(parseDropdownOptions(current)))
+            }
+            placeholder="Options (comma-separated), e.g. Blonde, Medium, Dark"
+            className="h-9 w-full rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400"
+          />
+        ) : null}
+      </div>
+      <div className="mt-5 flex justify-end gap-2 border-t border-zinc-100 pt-4"><button type="button" onClick={onClose} className="h-10 rounded-lg border border-zinc-200 px-4 text-sm font-medium text-zinc-700 hover:bg-zinc-50">Cancel</button><button type="button" disabled={busy || fields.some((field) => !field.label.trim())} onClick={() => { setBusy(true); const definitions = fieldsWithParsedOptionDrafts(fields, optionsDraftById); void onSave(definitions).finally(() => setBusy(false)); }} className="h-10 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">{busy ? "Saving…" : "Save fields"}</button></div>
     </section>
   );
 }

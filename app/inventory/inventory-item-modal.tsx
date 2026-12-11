@@ -14,13 +14,21 @@ import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { uploadInventoryImage } from "@/lib/supabase/storage/inventory";
 import {
+  appendDropdownOption,
+  dropdownSelectOptions,
+  optionsToCommaSeparated,
+  parseDropdownOptions,
+} from "@/lib/inventory/custom-field-defs";
+import {
   inventoryColorHexForPicker,
   isInventoryColorHexInputPartial,
   normalizeInventoryColorHex,
 } from "@/lib/inventory/color-hex";
+import { InventoryCustomFieldTypeToggle } from "@/components/inventory/inventory-custom-field-type-toggle";
 import type {
   InventoryCollection,
   InventoryCustomFieldDef,
+  InventoryCustomFieldType,
   InventoryItem,
   InventoryStatus,
 } from "@/lib/supabase/types/inventory";
@@ -32,6 +40,7 @@ export function InventoryItemModal({
   onSave,
   onDelete,
   onAddField,
+  onUpdateFieldDef,
 }: {
   collection: InventoryCollection;
   item: InventoryItem | null;
@@ -45,11 +54,17 @@ export function InventoryItemModal({
     image_url: string | null;
     color_hex: string | null;
     tags: string[];
+    purchase_date: string | null;
     notes: string;
     custom_fields: Record<string, string>;
   }) => Promise<void>;
   onDelete?: () => Promise<void>;
-  onAddField: (label: string) => Promise<InventoryCustomFieldDef | null>;
+  onAddField: (input: {
+    label: string;
+    type?: InventoryCustomFieldType;
+    options?: string[];
+  }) => Promise<InventoryCustomFieldDef | null>;
+  onUpdateFieldDef: (field: InventoryCustomFieldDef) => Promise<InventoryCustomFieldDef | null>;
 }) {
   const [name, setName] = useState(item?.name ?? "");
   const [status, setStatus] = useState<InventoryStatus>(item?.status ?? "owned");
@@ -61,12 +76,16 @@ export function InventoryItemModal({
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [tags, setTags] = useState(item?.tags.join(", ") ?? "");
+  const [purchaseDate, setPurchaseDate] = useState(item?.purchase_date ?? "");
   const [notes, setNotes] = useState(item?.notes ?? "");
   const [customFields, setCustomFields] = useState<Record<string, string>>(
     item?.custom_fields ?? {},
   );
   const [fields, setFields] = useState(collection.custom_field_defs);
   const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [newFieldType, setNewFieldType] = useState<InventoryCustomFieldType>("text");
+  const [newFieldOptionsText, setNewFieldOptionsText] = useState("");
+  const [addOptionDraft, setAddOptionDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -114,6 +133,10 @@ export function InventoryItemModal({
     };
   }, [previewUrl, setPhoto]);
 
+  useEffect(() => {
+    setFields(collection.custom_field_defs);
+  }, [collection.custom_field_defs]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim()) {
@@ -152,6 +175,7 @@ export function InventoryItemModal({
         image_url: finalImageUrl,
         color_hex: normalizedColor,
         tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
+        purchase_date: purchaseDate.trim() || null,
         notes: notes.trim(),
         custom_fields: customFields,
       });
@@ -180,11 +204,23 @@ export function InventoryItemModal({
       setError("A custom field with that name already exists.");
       return;
     }
-    const created = await onAddField(label);
+    const options =
+      newFieldType === "dropdown" ? parseDropdownOptions(newFieldOptionsText) : undefined;
+    const created = await onAddField({ label, type: newFieldType, options });
     if (!created) return;
     setFields((current) => [...current, created]);
     setCustomFields((current) => ({ ...current, [created.id]: "" }));
     setNewFieldLabel("");
+    setNewFieldType("text");
+    setNewFieldOptionsText("");
+  }
+
+  async function persistFieldOption(field: InventoryCustomFieldDef, option: string) {
+    const next = appendDropdownOption(field, option);
+    if (next === field) return field;
+    const saved = await onUpdateFieldDef(next);
+    if (saved) setFields((current) => current.map((entry) => (entry.id === saved.id ? saved : entry)));
+    return saved ?? next;
   }
 
   return (
@@ -390,22 +426,151 @@ export function InventoryItemModal({
             <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="e.g. vintage, blue, summer" className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400" />
           </label>
 
-          {fields.map((field) => (
-            <label key={field.id} className="block text-sm font-medium text-zinc-700">
-              {field.label}
-              <input value={customFields[field.id] ?? ""} onChange={(event) => setCustomFields((current) => ({ ...current, [field.id]: event.target.value }))} className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400" />
-            </label>
-          ))}
-          <div className="flex gap-2">
-            <input value={newFieldLabel} onChange={(event) => setNewFieldLabel(event.target.value)} onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                void addField();
-              }
-            }} placeholder="Custom field name" aria-label="New custom field name" className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400" />
-            <button type="button" onClick={() => void addField()} className="inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50">
-              <Plus className="size-3.5" /> Add custom field
-            </button>
+          <label className="block text-sm font-medium text-zinc-700">
+            Purchase Date{" "}
+            <span className="font-normal text-zinc-400">optional</span>
+            <input
+              type="date"
+              value={purchaseDate}
+              onChange={(event) => setPurchaseDate(event.target.value)}
+              className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
+            />
+          </label>
+
+          {fields.map((field) => {
+            const value = customFields[field.id] ?? "";
+            if (field.type === "date") {
+              return (
+                <label key={field.id} className="block text-sm font-medium text-zinc-700" htmlFor={`custom-field-${field.id}`}>
+                  {field.label}
+                  <input
+                    id={`custom-field-${field.id}`}
+                    type="date"
+                    value={value}
+                    onChange={(event) =>
+                      setCustomFields((current) => ({ ...current, [field.id]: event.target.value }))
+                    }
+                    className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
+                  />
+                </label>
+              );
+            }
+            if (field.type === "dropdown") {
+              const selectOptions = dropdownSelectOptions(field, value);
+              const isLegacyValue =
+                Boolean(value.trim()) && !(field.options ?? []).includes(value);
+              const draft = addOptionDraft[field.id] ?? "";
+              return (
+                <div key={field.id} className="space-y-1.5">
+                  <label className="block text-sm font-medium text-zinc-700" htmlFor={`custom-field-${field.id}`}>
+                    {field.label}
+                  </label>
+                  <select
+                    id={`custom-field-${field.id}`}
+                    value={value}
+                    onChange={(event) =>
+                      setCustomFields((current) => ({
+                        ...current,
+                        [field.id]: event.target.value,
+                      }))
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
+                  >
+                    <option value="">— Select —</option>
+                    {selectOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  {isLegacyValue ? (
+                    <p className="text-[11px] text-amber-800">
+                      Saved value isn’t in the dropdown list yet — use Add option to keep it.
+                    </p>
+                  ) : null}
+                  <div className="flex gap-2">
+                    <input
+                      value={draft}
+                      onChange={(event) =>
+                        setAddOptionDraft((current) => ({
+                          ...current,
+                          [field.id]: event.target.value,
+                        }))
+                      }
+                      placeholder="New option"
+                      aria-label={`Add option for ${field.label}`}
+                      className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs outline-none focus:border-zinc-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={!draft.trim() && !value}
+                      onClick={() => {
+                        const option = (draft.trim() || value).trim();
+                        if (!option) return;
+                        void persistFieldOption(field, option).then(() => {
+                          setCustomFields((current) => ({ ...current, [field.id]: option }));
+                          setAddOptionDraft((current) => ({ ...current, [field.id]: "" }));
+                        });
+                      }}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
+                    >
+                      <Plus className="size-3" /> Add option
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <label key={field.id} className="block text-sm font-medium text-zinc-700">
+                {field.label}
+                <input
+                  value={value}
+                  onChange={(event) =>
+                    setCustomFields((current) => ({ ...current, [field.id]: event.target.value }))
+                  }
+                  className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-zinc-400"
+                />
+              </label>
+            );
+          })}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={newFieldLabel}
+                onChange={(event) => setNewFieldLabel(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void addField();
+                  }
+                }}
+                placeholder="Custom field name"
+                aria-label="New custom field name"
+                className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
+              />
+              <InventoryCustomFieldTypeToggle compact value={newFieldType} onChange={setNewFieldType} />
+              <button
+                type="button"
+                onClick={() => void addField()}
+                className="inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                <Plus className="size-3.5" /> Add custom field
+              </button>
+            </div>
+            {newFieldType === "dropdown" ? (
+              <input
+                value={newFieldOptionsText}
+                onChange={(event) => setNewFieldOptionsText(event.target.value)}
+                onBlur={() =>
+                  setNewFieldOptionsText((current) =>
+                    optionsToCommaSeparated(parseDropdownOptions(current)),
+                  )
+                }
+                placeholder="Options (comma-separated), e.g. Blonde, Medium, Dark"
+                aria-label="New dropdown options"
+                className="h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none focus:border-zinc-400"
+              />
+            ) : null}
           </div>
 
           <label className="block text-sm font-medium text-zinc-700">

@@ -36,7 +36,7 @@ export function TidyCategoriesManager({
   categories: TidyCategory[];
   onChange: (categories: TidyCategory[]) => void;
   onHistoryRefresh: () => void;
-  variant?: "toolbar" | "compact";
+  variant?: "toolbar" | "compact" | "menu";
 }) {
   const [open, setOpen] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
@@ -193,9 +193,11 @@ export function TidyCategoriesManager({
   }
 
   const triggerClass =
-    variant === "compact"
-      ? "inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-      : "inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50";
+    variant === "menu"
+      ? "inline-flex h-9 w-full min-w-0 items-center justify-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+      : variant === "compact"
+        ? "inline-flex h-9 items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+        : "inline-flex h-9 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-50";
 
   return (
     <>
@@ -205,7 +207,7 @@ export function TidyCategoriesManager({
         className={triggerClass}
       >
         <Settings2 className="size-3.5" aria-hidden />
-        {variant === "compact" ? "Manage" : "Manage Icon Categories"}
+        {variant === "toolbar" ? "Manage Icon Categories" : "Manage"}
       </button>
       {open ? (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6">
