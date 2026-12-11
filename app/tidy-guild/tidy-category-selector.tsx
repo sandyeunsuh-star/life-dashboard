@@ -6,6 +6,7 @@ import { useState } from "react";
 import { TidyIconBadge, TidyIconPicker } from "@/app/tidy-guild/tidy-icon-picker";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
+import { TidyCategoriesManager } from "@/app/tidy-guild/tidy-categories-manager";
 import { createTidyCategory } from "@/lib/supabase/queries/tidy-categories";
 import type { TidyCategory, TidyCategoryColor } from "@/lib/supabase/types/tidy-category";
 
@@ -14,11 +15,13 @@ export function TidyCategorySelector({
   value,
   onChange,
   onCategoriesChange,
+  onCategoriesRefresh,
 }: {
   categories: TidyCategory[];
   value: string;
   onChange: (categoryId: string, category?: TidyCategory) => void;
   onCategoriesChange: (categories: TidyCategory[]) => void;
+  onCategoriesRefresh?: () => void;
 }) {
   const [creating, setCreating] = useState(false);
   const [label, setLabel] = useState("");
@@ -63,6 +66,12 @@ export function TidyCategorySelector({
           <option key={category.id} value={category.id}>{category.label}</option>
         ))}
       </select>
+      <TidyCategoriesManager
+        variant="compact"
+        categories={categories}
+        onChange={onCategoriesChange}
+        onHistoryRefresh={() => onCategoriesRefresh?.()}
+      />
       <button
         type="button"
         onClick={() => setCreating(true)}

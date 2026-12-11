@@ -30,7 +30,9 @@ export type TidyPointLogKind =
   | "ledger_win"
   | "annual_goal"
   | "library_book"
-  | "apothecary";
+  | "apothecary"
+  | "kitchen_pantry"
+  | "kitchen_recipe";
 
 export type TidyTask = {
   id: string;

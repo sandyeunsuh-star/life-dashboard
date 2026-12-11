@@ -4,6 +4,7 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  ChefHat,
   FlaskConical,
   Heart,
   Home,
@@ -18,6 +19,7 @@ import {
   Scissors,
   Snowflake,
   Sprout,
+  Target,
   Tv,
   Waves,
   Wrench,
@@ -49,6 +51,7 @@ const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
     label: "Sanctuary & Systems",
     items: [
       { label: "Home Lab", href: "/home-lab", icon: FlaskConical },
+      { label: "Kitchen", href: "/kitchen", icon: ChefHat },
       { label: "The Vault", href: "/vault", icon: LockKeyhole },
       { label: "Apothecary", href: "/apothecary", icon: Sprout },
       { label: "Maintenance", href: "/maintenance", icon: Wrench },
@@ -76,6 +79,7 @@ const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
     items: [
       { label: "Currents", href: "/currents", icon: Waves },
       { label: "Gratitude", href: "/gratitude", icon: Heart },
+      { label: "Goals", href: "/goals", icon: Target },
       { label: "Adventures", href: "/adventures", icon: Map },
       { label: "December Magic", href: "/december-magic", icon: Snowflake },
     ],

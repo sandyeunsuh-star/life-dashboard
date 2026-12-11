@@ -238,7 +238,14 @@ export function WeeklyDashboard({
       const nextDays = { ...daysRef.current };
       for (const day of DAY_KEYS) {
         nextDays[day] = (nextDays[day] ?? []).map((entry) =>
-          entry.id === task.id ? { ...entry, category_id: category.id } : entry,
+          entry.id === task.id
+            ? {
+                ...entry,
+                category_id: category.id,
+                icon_key: category.icon_key,
+                color_token: category.color_token,
+              }
+            : entry,
         );
       }
       persistDays(nextDays);
@@ -534,6 +541,7 @@ export function WeeklyDashboard({
       <TemplateModal
         open={templateOpen}
         template={template}
+        categories={categories}
         onClose={() => setTemplateOpen(false)}
         onSave={async (next) => {
           const { data, error } = await updateRecurringTemplate(supabase, next);

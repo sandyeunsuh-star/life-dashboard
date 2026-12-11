@@ -7,6 +7,7 @@ export type ViewLayout = "gallery" | "list";
 export const VIEW_LAYOUT_STORAGE = {
   collections: "life-dashboard:view:collections",
   items: "life-dashboard:view:items",
+  inventoryCollections: "life-dashboard:view:inventory-collections",
 } as const;
 
 function readStoredLayout(key: string): ViewLayout {

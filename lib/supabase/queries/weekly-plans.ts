@@ -18,6 +18,7 @@ import { prepareWeeklyDaysForStorage } from "@/lib/weekly/serialize-days";
 
 import { logSupabaseError } from "../errors";
 import { requireAuthUser } from "../require-auth-user";
+import { fetchTidyCategories } from "./tidy-categories";
 import { getOrCreateUserSettings } from "./user-settings";
 import type { WeeklyPlanRow } from "../types/weekly-plan";
 
@@ -119,7 +120,9 @@ export async function ensureWeekPlanForWeekStart(
   const template = normalizeRecurringTemplate(
     settings.data.recurring_template,
   );
-  const days = buildDaysFromTemplate(template);
+  const categories = await fetchTidyCategories(supabase);
+  if (categories.error) return { data: null, error: categories.error };
+  const days = buildDaysFromTemplate(template, categories.data ?? []);
   return createWeeklyPlan(supabase, weekStart, days);
 }
 
@@ -188,7 +191,9 @@ export async function startNextWeek(
   const template = normalizeRecurringTemplate(
     settings.data.recurring_template,
   );
-  let days = buildDaysFromTemplate(template);
+  const categories = await fetchTidyCategories(supabase);
+  if (categories.error) return { data: null, error: categories.error };
+  let days = buildDaysFromTemplate(template, categories.data ?? []);
 
   if (options.rollOverUnchecked) {
     const current = await getWeeklyPlanByWeekStart(

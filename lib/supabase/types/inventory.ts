@@ -9,6 +9,7 @@ export type InventoryCollection = {
   id: string;
   user_id: string;
   title: string;
+  subtitle: string | null;
   description: string | null;
   icon: string | null;
   cover_image_url: string | null;
@@ -37,7 +38,7 @@ export type InventoryItem = {
 
 export type InventoryCollectionInput = Pick<
   InventoryCollection,
-  "title" | "description" | "icon" | "cover_image_url" | "custom_field_defs"
+  "title" | "subtitle" | "description" | "icon" | "cover_image_url" | "custom_field_defs"
 >;
 
 export type InventoryItemInput = Pick<

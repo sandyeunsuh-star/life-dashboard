@@ -7,6 +7,7 @@ import {
 } from "@/lib/weekly/constants";
 import {
   normalizeRecurringTemplate,
+  serializeRecurringTemplateForStorage,
 } from "@/lib/weekly/plan-helpers";
 
 import { logSupabaseError } from "../errors";
@@ -140,7 +141,7 @@ export async function updateRecurringTemplate(
     .upsert(
       {
         user_id: user.id,
-        recurring_template: template,
+        recurring_template: serializeRecurringTemplateForStorage(template),
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id" },

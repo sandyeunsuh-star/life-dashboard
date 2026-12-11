@@ -25,6 +25,7 @@ export function HomeBannerEditor({
   homeBannerUrl,
   homeBannerColor,
   onSave,
+  onUploadedUrl,
 }: {
   homeBannerUrl: string | null;
   homeBannerColor: string;
@@ -32,6 +33,7 @@ export function HomeBannerEditor({
     home_banner_url?: string | null;
     home_banner_color?: string;
   }) => Promise<void>;
+  onUploadedUrl?: (url: string) => void;
 }) {
   const supabase = useMemo(() => createBrowserClientInstance(), []);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -86,13 +88,15 @@ export function HomeBannerEditor({
       const path = homeBannerObjectPath(auth.user.id);
       const upload = await uploadHomeBanner(supabase, path, webp);
       if (upload.error) throw upload.error;
-      await onSave({ home_banner_url: getHomeBannerPublicUrl(supabase, path) });
+      const publicUrl = getHomeBannerPublicUrl(supabase, path);
+      onUploadedUrl?.(publicUrl);
+      await onSave({ home_banner_url: publicUrl });
     } catch (uploadError) {
       setError(`Could not upload banner: ${formatSupabaseError(uploadError)}`);
     } finally {
       setBusy(false);
     }
-  }, [onSave, supabase]);
+  }, [onSave, onUploadedUrl, supabase]);
 
   useEffect(() => {
     function onPaste(event: ClipboardEvent) {
@@ -128,6 +132,7 @@ export function HomeBannerEditor({
     setBusy(true);
     setError("");
     try {
+      onUploadedUrl?.("");
       await onSave({ home_banner_url: null });
     } catch (saveError) {
       setError(formatSupabaseError(saveError));

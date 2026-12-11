@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight, ChevronDown, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -359,7 +359,7 @@ function TaskRow({
         <button
           type="button"
           onClick={onMoveToTomorrow}
-          className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-zinc-500 opacity-0 transition hover:bg-white hover:text-zinc-900 group-hover:opacity-100"
+          className="inline-flex max-sm:shrink shrink-0 items-center gap-0.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-zinc-500 opacity-100 transition hover:bg-white hover:text-zinc-900 md:opacity-0 md:group-hover:opacity-100"
         >
           Move to tomorrow
           <ArrowRight className="size-3" aria-hidden />
@@ -375,6 +375,16 @@ function TaskRow({
             <WeeklyTaskPointsBadge points={points} />
             <WeeklyAnytimeClaimBadge count={claimCount} />
           </>
+        ) : null}
+        {!task.tidy_task_id ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-zinc-400 opacity-100 transition hover:bg-rose-50 hover:text-rose-700 md:opacity-0 md:group-hover:opacity-100"
+            aria-label="Remove task"
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+          </button>
         ) : null}
       </div>
     </li>

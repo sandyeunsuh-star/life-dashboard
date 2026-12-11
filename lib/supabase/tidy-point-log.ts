@@ -26,6 +26,8 @@ export type InsertTidyPointLogInput = {
   color_token?: string | null;
   task_title?: string | null;
   apothecary_ritual_date?: string | null;
+  kitchen_pantry_item_id?: string | null;
+  kitchen_recipe_id?: string | null;
   persist_reason?: boolean;
   note?: string | null;
   reason?: string | null;
@@ -69,6 +71,12 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
   }
   if (input.apothecary_ritual_date) {
     row.apothecary_ritual_date = input.apothecary_ritual_date;
+  }
+  if (input.kitchen_pantry_item_id) {
+    row.kitchen_pantry_item_id = input.kitchen_pantry_item_id;
+  }
+  if (input.kitchen_recipe_id) {
+    row.kitchen_recipe_id = input.kitchen_recipe_id;
   }
   if (input.persist_reason) {
     row.reason = input.reason?.trim() || null;

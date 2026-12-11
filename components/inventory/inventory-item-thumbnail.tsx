@@ -7,6 +7,10 @@ type InventoryItemThumbnailProps = {
   placeholderIcon?: string | null;
   className?: string;
   imageClassName?: string;
+  /** `cover` crops; `contain` shows the full image without clipping. */
+  fit?: "cover" | "contain";
+  /** When true with `contain`, adds padded #FAF9F7 framing on the outer wrapper. */
+  framed?: boolean;
 };
 
 export function InventoryItemThumbnail({
@@ -14,16 +18,35 @@ export function InventoryItemThumbnail({
   placeholderIcon,
   className = "",
   imageClassName = "",
+  fit = "contain",
+  framed = true,
 }: InventoryItemThumbnailProps) {
   if (item.image_url?.trim()) {
-    return (
+    const objectClass = fit === "cover" ? "object-cover" : "object-contain";
+    const img = (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={item.image_url.trim()}
         alt=""
         loading="lazy"
-        className={`object-cover ${className} ${imageClassName}`}
+        className={`${objectClass} ${imageClassName || "h-full w-full"}`.trim()}
       />
+    );
+
+    if (fit === "contain" && framed) {
+      return (
+        <div
+          className={`flex items-center justify-center overflow-hidden bg-[#FAF9F7] p-4 ${className}`}
+        >
+          {img}
+        </div>
+      );
+    }
+
+    return (
+      <div className={`overflow-hidden ${className}`}>
+        {img}
+      </div>
     );
   }
 

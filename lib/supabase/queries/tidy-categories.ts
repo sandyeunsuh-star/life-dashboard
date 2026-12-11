@@ -192,6 +192,262 @@ export async function syncTidyTaskCategory(
   return result;
 }
 
+export async function fetchTidyCategories(supabase: SupabaseClient) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const result = await supabase
+    .from("tidy_categories")
+    .select(CATEGORY_SELECT)
+    .eq("user_id", user.id)
+    .order("sort_order")
+    .order("label")
+    .returns<TidyCategory[]>();
+
+  if (result.error) {
+    logSupabaseError("fetchTidyCategories", result.error);
+    return { data: null, error: result.error };
+  }
+  return { data: result.data ?? [], error: null };
+}
+
+export const updateTidyCategory = editTidyCategory;
+
+async function reassignWeeklyPlanCategories(
+  supabase: SupabaseClient,
+  userId: string,
+  sourceId: string,
+  targetId: string,
+) {
+  const plans = await supabase
+    .from("weekly_plans")
+    .select("id, days")
+    .eq("user_id", userId);
+  if (plans.error) return plans;
+
+  for (const plan of plans.data ?? []) {
+    if (!plan.days || typeof plan.days !== "object") continue;
+    const days = plan.days as Record<string, unknown>;
+    let changed = false;
+    const nextDays: Record<string, unknown> = { ...days };
+    for (const [dayKey, tasks] of Object.entries(days)) {
+      if (!Array.isArray(tasks)) continue;
+      const nextTasks = tasks.map((task) => {
+        if (!task || typeof task !== "object") return task;
+        const row = task as Record<string, unknown>;
+        if (row.category_id !== sourceId) return task;
+        changed = true;
+        return { ...row, category_id: targetId };
+      });
+      nextDays[dayKey] = nextTasks;
+    }
+    if (!changed) continue;
+    const updated = await supabase
+      .from("weekly_plans")
+      .update({ days: nextDays, updated_at: new Date().toISOString() })
+      .eq("id", plan.id)
+      .eq("user_id", userId);
+    if (updated.error) return updated;
+  }
+  return { error: null };
+}
+
+export async function mergeTidyCategoryInto(
+  supabase: SupabaseClient,
+  sourceId: string,
+  targetId: string,
+) {
+  if (sourceId === targetId) {
+    return {
+      data: null,
+      error: {
+        message: "Choose a different category to merge into.",
+        code: "validation_error",
+      } as PostgrestError,
+    };
+  }
+
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const categories = await supabase
+    .from("tidy_categories")
+    .select(CATEGORY_SELECT)
+    .eq("user_id", user.id)
+    .in("id", [sourceId, targetId])
+    .returns<TidyCategory[]>();
+  if (categories.error) {
+    logSupabaseError("mergeTidyCategoryInto categories", categories.error);
+    return { data: null, error: categories.error };
+  }
+  const source = categories.data?.find((row) => row.id === sourceId);
+  const target = categories.data?.find((row) => row.id === targetId);
+  if (!source || !target) {
+    return {
+      data: null,
+      error: {
+        message: "Could not find both categories.",
+        code: "not_found",
+      } as PostgrestError,
+    };
+  }
+
+  const tasks = await supabase
+    .from("tidy_tasks")
+    .select("id, title")
+    .eq("user_id", user.id)
+    .eq("category_id", sourceId);
+  if (tasks.error) {
+    logSupabaseError("mergeTidyCategoryInto tasks", tasks.error);
+    return { data: null, error: tasks.error };
+  }
+
+  for (const task of tasks.data ?? []) {
+    const synced = await syncTidyTaskCategory(
+      supabase,
+      task.id,
+      targetId,
+      task.title,
+    );
+    if (synced.error) return { data: null, error: synced.error };
+  }
+
+  const homeLab = await supabase
+    .from("home_lab_items")
+    .update({ tidy_category_id: targetId })
+    .eq("user_id", user.id)
+    .eq("tidy_category_id", sourceId);
+  if (homeLab.error) {
+    logSupabaseError("mergeTidyCategoryInto home_lab", homeLab.error);
+    return { data: null, error: homeLab.error };
+  }
+
+  const weeklyTaskIds: string[] = [];
+  const weeklyTitles: string[] = [];
+  const plansBefore = await supabase
+    .from("weekly_plans")
+    .select("days")
+    .eq("user_id", user.id);
+  if (plansBefore.error) {
+    logSupabaseError("mergeTidyCategoryInto weekly plans", plansBefore.error);
+    return { data: null, error: plansBefore.error };
+  }
+  for (const plan of plansBefore.data ?? []) {
+    if (!plan.days || typeof plan.days !== "object") continue;
+    for (const dayTasks of Object.values(plan.days as Record<string, unknown>)) {
+      if (!Array.isArray(dayTasks)) continue;
+      for (const task of dayTasks) {
+        if (!task || typeof task !== "object") continue;
+        const row = task as Record<string, unknown>;
+        if (row.category_id !== sourceId) continue;
+        if (typeof row.id === "string" && row.id) weeklyTaskIds.push(row.id);
+        if (typeof row.text === "string" && row.text.trim()) {
+          weeklyTitles.push(row.text.trim());
+        }
+      }
+    }
+  }
+
+  const homeLabBefore = await supabase
+    .from("home_lab_items")
+    .select("id, title")
+    .eq("user_id", user.id)
+    .eq("tidy_category_id", sourceId);
+  if (homeLabBefore.error) {
+    logSupabaseError("mergeTidyCategoryInto home_lab titles", homeLabBefore.error);
+    return { data: null, error: homeLabBefore.error };
+  }
+
+  const weekly = await reassignWeeklyPlanCategories(
+    supabase,
+    user.id,
+    sourceId,
+    targetId,
+  );
+  if (weekly.error) return { data: null, error: weekly.error };
+
+  const taskIds = (tasks.data ?? []).map((task) => task.id);
+  const taskTitles = (tasks.data ?? []).map((task) => task.title);
+  const homeLabIds = (homeLabBefore.data ?? []).map((row) => row.id);
+  const homeLabTitles = (homeLabBefore.data ?? [])
+    .map((row) => row.title)
+    .filter((title) => title.trim());
+
+  const pointSync = await syncTidyPointLogCategory(supabase, {
+    category: target,
+    taskTitle: "",
+    taskIds,
+    taskTitles: [...taskTitles, ...weeklyTitles, ...homeLabTitles],
+    homeLabItemIds: homeLabIds,
+    weeklyTaskIds,
+  });
+  if (pointSync.error) return { data: null, error: pointSync.error };
+
+  const orphanedLogs = await supabase
+    .from("tidy_point_logs")
+    .update({
+      category_id: targetId,
+      category_label: target.label,
+      icon_key: target.icon_key,
+      color_token: target.color_token,
+    })
+    .eq("user_id", user.id)
+    .eq("category_id", sourceId);
+  if (orphanedLogs.error) {
+    logSupabaseError("mergeTidyCategoryInto point logs", orphanedLogs.error);
+    return { data: null, error: orphanedLogs.error };
+  }
+
+  const deleted = await supabase
+    .from("tidy_categories")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("id", sourceId);
+  if (deleted.error) {
+    logSupabaseError("mergeTidyCategoryInto delete", deleted.error);
+    return { data: null, error: deleted.error };
+  }
+
+  return { data: target, error: null };
+}
+
+export async function deleteTidyCategory(
+  supabase: SupabaseClient,
+  categoryId: string,
+) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { error: authError };
+
+  const usage = await supabase
+    .from("tidy_tasks")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", user.id)
+    .eq("category_id", categoryId);
+  if (usage.error) {
+    logSupabaseError("deleteTidyCategory usage", usage.error);
+    return { error: usage.error };
+  }
+  if ((usage.count ?? 0) > 0) {
+    return {
+      error: {
+        message: "Merge this category into another before deleting it.",
+        code: "category_in_use",
+      } as PostgrestError,
+    };
+  }
+
+  const deleted = await supabase
+    .from("tidy_categories")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("id", categoryId);
+  if (deleted.error) {
+    logSupabaseError("deleteTidyCategory", deleted.error);
+    return { error: deleted.error };
+  }
+  return { error: null };
+}
+
 export async function syncTidyPointLogCategory(
   supabase: SupabaseClient,
   input: {
@@ -201,6 +457,7 @@ export async function syncTidyPointLogCategory(
     taskTitles?: string[];
     homeLabItemIds?: string[];
     weeklyTaskId?: string;
+    weeklyTaskIds?: string[];
     homeLabItemId?: string;
   },
 ) {
@@ -219,7 +476,10 @@ export async function syncTidyPointLogCategory(
     p_icon_key: input.category.icon_key,
     p_color_token: input.category.color_token,
     p_task_ids: input.taskIds ?? [],
-    p_weekly_task_ids: input.weeklyTaskId ? [input.weeklyTaskId] : [],
+    p_weekly_task_ids: [
+      ...(input.weeklyTaskIds ?? []),
+      ...(input.weeklyTaskId ? [input.weeklyTaskId] : []),
+    ],
     p_home_lab_item_ids: [
       ...(input.homeLabItemIds ?? []),
       ...(input.homeLabItemId ? [input.homeLabItemId] : []),

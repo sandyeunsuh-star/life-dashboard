@@ -10,7 +10,7 @@ import type {
 } from "@/lib/supabase/types/inventory";
 
 const COLLECTION_SELECT =
-  "id, user_id, title, description, icon, cover_image_url, custom_field_defs, created_at, updated_at";
+  "id, user_id, title, subtitle, description, icon, cover_image_url, custom_field_defs, created_at, updated_at";
 const ITEM_SELECT =
   "id, user_id, collection_id, name, status, quantity, has_scraps, scrap_note, image_url, color_hex, tags, notes, custom_fields, created_at, updated_at";
 
@@ -119,6 +119,7 @@ export async function saveInventoryCollection(
   const payload = {
     user_id: user.id,
     title: input.title.trim(),
+    subtitle: input.subtitle?.trim() || null,
     description: input.description?.trim() || null,
     icon: input.icon?.trim() || null,
     cover_image_url: input.cover_image_url?.trim() || null,

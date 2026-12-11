@@ -322,7 +322,6 @@ export function TidyWeeklyRecap({
 
   return (
     <details
-      open
       className="group mb-6 overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 shadow-sm"
     >
       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 marker:hidden sm:px-5 [&::-webkit-details-marker]:hidden">

@@ -13,8 +13,10 @@ import {
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 
+import { InventoryCollectionsFilterBar } from "@/app/inventory/inventory-collections-filter-bar";
 import { InventoryCsvImportModal } from "@/app/inventory/inventory-csv-import-modal";
 import { InventoryItemModal } from "@/app/inventory/inventory-item-modal";
+import { InventoryCollectionCover } from "@/components/inventory/inventory-collection-cover";
 import {
   InventoryQuantityPill,
   InventoryScrapsBadge,
@@ -29,6 +31,12 @@ import {
   saveInventoryCollection,
   saveInventoryItem,
 } from "@/lib/supabase/queries/inventory";
+import {
+  emptyInventoryCollectionFilters,
+  filterInventoryCollections,
+  inventoryStatsByCollection,
+  type InventoryCollectionFilterState,
+} from "@/lib/inventory/filter-inventory-collections";
 import type {
   InventoryCollection,
   InventoryCollectionInput,
@@ -37,10 +45,15 @@ import type {
   InventoryItemInput,
   InventoryStatus,
 } from "@/lib/supabase/types/inventory";
+import {
+  useViewLayoutPreference,
+  VIEW_LAYOUT_STORAGE,
+} from "@/lib/ui/view-layout";
 
 type CollectionFormState = {
   id?: string;
   title: string;
+  subtitle: string;
   description: string;
   icon: string;
   cover_image_url: string;
@@ -77,6 +90,12 @@ export function InventoryDashboard({
   const [manageFields, setManageFields] = useState(false);
   const [itemModal, setItemModal] = useState<InventoryItem | "new" | null>(null);
   const [csvOpen, setCsvOpen] = useState(false);
+  const [shelfFilters, setShelfFilters] = useState<InventoryCollectionFilterState>(
+    emptyInventoryCollectionFilters,
+  );
+  const [collectionViewLayout, setCollectionViewLayout] = useViewLayoutPreference(
+    VIEW_LAYOUT_STORAGE.inventoryCollections,
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | InventoryStatus>("all");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -193,15 +212,14 @@ export function InventoryDashboard({
     showToast(`Imported ${result.data?.length ?? 0} items.`);
   }
 
-  const shelfSearch = search.trim().toLowerCase();
-  const visibleCollections = collections.filter((collection) => {
-    if (!shelfSearch) return true;
-    if ([collection.title, collection.description, ...collection.custom_field_defs.map((field) => field.label)]
-      .some((value) => value?.toLowerCase().includes(shelfSearch))) return true;
-    return items.some((item) => item.collection_id === collection.id && [
-      item.name, item.status, item.notes, ...item.tags, ...Object.values(item.custom_fields),
-    ].some((value) => value?.toLowerCase().includes(shelfSearch)));
-  });
+  const collectionStats = useMemo(
+    () => inventoryStatsByCollection(items),
+    [items],
+  );
+  const visibleCollections = useMemo(
+    () => filterInventoryCollections(collections, items, shelfFilters),
+    [collections, items, shelfFilters],
+  );
   const allTags = Array.from(new Set(activeItems.flatMap((item) => item.tags))).sort((a, b) => a.localeCompare(b));
   const detailSearch = search.trim().toLowerCase();
   const filteredItems = activeItems.filter((item) => {
@@ -222,66 +240,105 @@ export function InventoryDashboard({
               <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Inventory</h1>
               <p className="mt-1 text-sm text-zinc-500">Casual collections, custom fields &amp; spreadsheet imports</p>
             </div>
-            <button type="button" onClick={() => setCollectionForm({ title: "", description: "", icon: "", cover_image_url: "", custom_field_defs: [] })} className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800">
+            <button type="button" onClick={() => setCollectionForm({ title: "", subtitle: "", description: "", icon: "", cover_image_url: "", custom_field_defs: [] })} className="inline-flex h-10 items-center gap-2 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800">
               <Plus className="size-4" /> New Collection
             </button>
           </header>
-          <label className="relative mb-5 block max-w-xl">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search collections and items" className="h-10 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-sm text-zinc-900 outline-none focus:border-zinc-400" />
-          </label>
 
-          {visibleCollections.length ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <InventoryCollectionsFilterBar
+            filters={shelfFilters}
+            filteredCount={visibleCollections.length}
+            totalCount={collections.length}
+            viewLayout={collectionViewLayout}
+            onViewLayoutChange={setCollectionViewLayout}
+            onChange={setShelfFilters}
+            onClear={() => setShelfFilters(emptyInventoryCollectionFilters)}
+          />
+
+          {collections.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-5 py-14 text-center">
+              <Archive className="mx-auto size-8 text-zinc-400" />
+              <h2 className="mt-3 text-sm font-semibold text-zinc-800">Start a collection</h2>
+              <p className="mt-1 text-sm text-zinc-500">Create a personal collection for anything you want to keep track of.</p>
+              <button type="button" onClick={() => setCollectionForm({ title: "", subtitle: "", description: "", icon: "", cover_image_url: "", custom_field_defs: [] })} className="mt-4 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"><Plus className="mr-1 inline size-4" />New Collection</button>
+            </div>
+          ) : visibleCollections.length === 0 ? (
+            <div className="rounded-2xl border border-zinc-200 bg-white px-5 py-12 text-center">
+              <p className="text-sm font-medium text-zinc-900">No collections match your filters</p>
+              <button type="button" onClick={() => setShelfFilters(emptyInventoryCollectionFilters)} className="mt-3 text-sm font-medium text-zinc-900 underline">Clear filters</button>
+            </div>
+          ) : collectionViewLayout === "list" ? (
+            <InventoryCollectionsListTable
+              collections={visibleCollections}
+              items={items}
+              collectionStats={collectionStats}
+              onOpen={(id) => {
+                setActiveCollectionId(id);
+                setSearch("");
+                setStatusFilter("all");
+                setTagFilter(null);
+              }}
+              onEdit={(collection) =>
+                setCollectionForm({
+                  id: collection.id,
+                  title: collection.title,
+                  subtitle: collection.subtitle ?? "",
+                  description: collection.description ?? "",
+                  icon: collection.icon ?? "",
+                  cover_image_url: collection.cover_image_url ?? "",
+                  custom_field_defs: collection.custom_field_defs,
+                })
+              }
+              onDelete={(collection) => void removeCollection(collection)}
+            />
+          ) : (
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
               {visibleCollections.map((collection) => {
-                const collectionItems = items.filter((item) => item.collection_id === collection.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+                const collectionItems = items
+                  .filter((item) => item.collection_id === collection.id)
+                  .sort((a, b) => a.created_at.localeCompare(b.created_at));
                 const counts = collectionItemCounts(collectionItems);
-                const photos = collectionItems.filter((item) => item.image_url).slice(0, 4);
+                const stats = collectionStats.get(collection.id) ?? {
+                  total: collectionItems.length,
+                  owned: counts.owned,
+                  wishlist: counts.wishlist,
+                  hasScraps: collectionItems.some((item) => item.has_scraps),
+                };
                 return (
-                  <article key={collection.id} onClick={() => {
-                    setActiveCollectionId(collection.id);
-                    setSearch("");
-                    setStatusFilter("all");
-                    setTagFilter(null);
-                  }} className="group cursor-pointer overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-300 hover:shadow-sm">
-                    <div className="relative h-40 overflow-hidden bg-zinc-100">
-                      {collection.cover_image_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={collection.cover_image_url} alt="" loading="lazy" className="h-full w-full object-cover" />
-                      ) : photos.length ? (
-                        <div className={`grid h-full w-full grid-cols-2 grid-rows-2 gap-0.5 ${photos.length === 1 ? "grid-cols-1 grid-rows-1" : ""}`}>
-                          {photos.map((item) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img key={item.id} src={item.image_url!} alt="" loading="lazy" className="h-full min-h-0 w-full min-w-0 object-cover" />
-                          ))}
-                          {photos.length === 2 ? <div className="bg-zinc-200" /> : null}
-                          {photos.length === 3 ? <div className="bg-zinc-200" /> : null}
-                        </div>
-                      ) : (
-                        <div className="flex h-full items-center justify-center bg-gradient-to-br from-zinc-100 to-zinc-200 text-zinc-400"><Archive className="size-8" /></div>
-                      )}
+                  <article
+                    key={collection.id}
+                    onClick={() => {
+                      setActiveCollectionId(collection.id);
+                      setSearch("");
+                      setStatusFilter("all");
+                      setTagFilter(null);
+                    }}
+                    className="group cursor-pointer overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-zinc-300 hover:shadow-sm"
+                  >
+                    <div className="relative">
+                      <InventoryCollectionCover
+                        coverImageUrl={collection.cover_image_url}
+                        previewItems={collectionItems}
+                      />
                       <div className="absolute inset-x-0 bottom-0 flex justify-end gap-1.5 bg-gradient-to-t from-black/25 to-transparent p-3 opacity-100 sm:opacity-0 sm:transition group-hover:opacity-100" onClick={(event) => event.stopPropagation()}>
-                        <button type="button" onClick={() => setCollectionForm({ id: collection.id, title: collection.title, description: collection.description ?? "", icon: collection.icon ?? "", cover_image_url: collection.cover_image_url ?? "", custom_field_defs: collection.custom_field_defs })} className="rounded-lg border border-white/70 bg-white/95 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-white">Edit</button>
+                        <button type="button" onClick={() => setCollectionForm({ id: collection.id, title: collection.title, subtitle: collection.subtitle ?? "", description: collection.description ?? "", icon: collection.icon ?? "", cover_image_url: collection.cover_image_url ?? "", custom_field_defs: collection.custom_field_defs })} className="rounded-lg border border-white/70 bg-white/95 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-white">Edit</button>
                         <button type="button" onClick={() => void removeCollection(collection)} className="rounded-lg border border-white/70 bg-white/95 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-white">Delete</button>
                       </div>
                     </div>
                     <div className="p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0"><h2 className="truncate text-base font-semibold text-zinc-900">{collection.icon ? `${collection.icon} ` : ""}{collection.title}</h2><p className="mt-1 text-xs text-zinc-500">{counts.owned} owned · {counts.wishlist} wishlist</p></div>
-                        <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-medium text-zinc-600">{collectionItems.length} items</span>
+                        <div className="min-w-0">
+                          <h2 className="truncate text-base font-semibold text-zinc-900">{collection.icon ? `${collection.icon} ` : ""}{collection.title}</h2>
+                          {collection.subtitle ? <p className="mt-0.5 truncate text-sm text-zinc-600">{collection.subtitle}</p> : null}
+                          <p className="mt-1 text-xs text-zinc-500">{stats.owned} owned · {stats.wishlist} wishlist</p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-1 text-[10px] font-medium text-zinc-600">{stats.total} items</span>
                       </div>
                       {collection.custom_field_defs.length ? <div className="mt-3 flex flex-wrap gap-1.5">{collection.custom_field_defs.slice(0, 5).map((field) => <span key={field.id} className="rounded-full border border-zinc-200 bg-white px-2 py-0.5 text-[10px] text-zinc-500">{field.label}</span>)}</div> : null}
                     </div>
                   </article>
                 );
               })}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-5 py-14 text-center">
-              <Archive className="mx-auto size-8 text-zinc-400" />
-              <h2 className="mt-3 text-sm font-semibold text-zinc-800">{collections.length ? "No collections match your search" : "Start a collection"}</h2>
-              <p className="mt-1 text-sm text-zinc-500">{collections.length ? "Try a different search." : "Create a personal collection for anything you want to keep track of."}</p>
-              {!collections.length ? <button type="button" onClick={() => setCollectionForm({ title: "", description: "", icon: "", cover_image_url: "", custom_field_defs: [] })} className="mt-4 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"><Plus className="mr-1 inline size-4" />New Collection</button> : null}
             </div>
           )}
         </>
@@ -293,7 +350,8 @@ export function InventoryDashboard({
           <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">{activeCollection.icon ? `${activeCollection.icon} ` : ""}{activeCollection.title}</h1>
-              {activeCollection.description ? <p className="mt-1 max-w-2xl text-sm text-zinc-600">{activeCollection.description}</p> : null}
+              {activeCollection.subtitle ? <p className="mt-1 max-w-2xl text-sm font-medium text-zinc-600">{activeCollection.subtitle}</p> : null}
+              {activeCollection.description ? <p className="mt-1 max-w-2xl text-sm text-zinc-500">{activeCollection.description}</p> : null}
               <p className="mt-2 text-xs text-zinc-500">{activeItems.length} items · {collectionItemCounts(activeItems).owned} owned · {collectionItemCounts(activeItems).wishlist} wishlist</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -323,8 +381,9 @@ export function InventoryDashboard({
                   <InventoryItemThumbnail
                     item={item}
                     placeholderIcon={activeCollection.icon}
-                    className="h-44 w-full bg-zinc-100"
-                    imageClassName="h-44 w-full"
+                    fit="contain"
+                    framed
+                    className="h-52 w-full"
                   />
                   <div className="p-4">
                     <div className="flex items-start justify-between gap-2">
@@ -352,8 +411,10 @@ export function InventoryDashboard({
                       <InventoryItemThumbnail
                         item={item}
                         placeholderIcon={activeCollection.icon}
-                        className="size-10 shrink-0 overflow-hidden rounded-lg"
-                        imageClassName="size-10"
+                        fit="contain"
+                        framed
+                        className="size-10 shrink-0 overflow-hidden rounded-lg !p-1.5"
+                        imageClassName="size-full"
                       />
                     </td>
                     <td className="max-w-64 px-3 py-3 font-medium text-zinc-900">{item.name}</td>
@@ -383,6 +444,7 @@ export function InventoryDashboard({
             <div className="mb-5 flex items-center justify-between"><h2 className="text-lg font-semibold text-zinc-900">{collectionForm.id ? "Edit collection" : "New collection"}</h2><button type="button" onClick={() => setCollectionForm(null)} className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100" aria-label="Close"><X className="size-4" /></button></div>
             <div className="space-y-4">
               <label className="block text-sm font-medium text-zinc-700">Title<input autoFocus required value={collectionForm.title} onChange={(event) => setCollectionForm({ ...collectionForm, title: event.target.value })} className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400" /></label>
+              <label className="block text-sm font-medium text-zinc-700">Subtitle <span className="font-normal text-zinc-400">optional</span><input value={collectionForm.subtitle} onChange={(event) => setCollectionForm({ ...collectionForm, subtitle: event.target.value })} placeholder="Short line under the title" className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400" /></label>
               <label className="block text-sm font-medium text-zinc-700">Description <span className="font-normal text-zinc-400">optional</span><textarea rows={2} value={collectionForm.description} onChange={(event) => setCollectionForm({ ...collectionForm, description: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-zinc-400" /></label>
               <label className="block text-sm font-medium text-zinc-700">Icon / emoji <span className="font-normal text-zinc-400">optional</span><input value={collectionForm.icon} onChange={(event) => setCollectionForm({ ...collectionForm, icon: event.target.value })} placeholder="📚" className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400" /></label>
               <label className="block text-sm font-medium text-zinc-700">Cover image URL <span className="font-normal text-zinc-400">optional</span><input type="url" value={collectionForm.cover_image_url} onChange={(event) => setCollectionForm({ ...collectionForm, cover_image_url: event.target.value })} placeholder="https://…" className="mt-1.5 h-10 w-full rounded-lg border border-zinc-200 px-3 text-sm outline-none focus:border-zinc-400" /></label>
@@ -415,6 +477,138 @@ export function InventoryDashboard({
       {activeCollection && csvOpen ? <InventoryCsvImportModal collection={activeCollection} onClose={() => setCsvOpen(false)} onImport={importItems} /> : null}
       {toast ? <div role="status" className="fixed bottom-5 left-1/2 z-[90] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-800 shadow-lg">{toast}</div> : null}
     </main>
+  );
+}
+
+const COLLECTIONS_LIST_GRID =
+  "grid-cols-[72px_minmax(0,1fr)_88px_88px_88px_124px]";
+
+function InventoryCollectionsListTable({
+  collections,
+  items,
+  collectionStats,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  collections: InventoryCollection[];
+  items: InventoryItem[];
+  collectionStats: ReturnType<typeof inventoryStatsByCollection>;
+  onOpen: (id: string) => void;
+  onEdit: (collection: InventoryCollection) => void;
+  onDelete: (collection: InventoryCollection) => void;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm">
+      <div
+        className={`hidden items-center gap-3 border-b border-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-900 md:grid ${COLLECTIONS_LIST_GRID}`}
+      >
+        <span aria-hidden />
+        <span>Collection</span>
+        <span className="text-right tabular-nums">Owned</span>
+        <span className="text-right tabular-nums">Wishlist</span>
+        <span className="text-right tabular-nums">Total</span>
+        <span aria-hidden />
+      </div>
+      <ul className="divide-y divide-zinc-100">
+        {collections.map((collection) => {
+          const collectionItems = items.filter(
+            (item) => item.collection_id === collection.id,
+          );
+          const stats = collectionStats.get(collection.id) ?? {
+            total: collectionItems.length,
+            owned: 0,
+            wishlist: 0,
+            hasScraps: false,
+          };
+          return (
+            <li
+              key={collection.id}
+              className={`flex items-center gap-2 px-3 py-2.5 transition hover:bg-zinc-50 sm:gap-3 sm:px-4 md:grid md:items-center md:gap-3 ${COLLECTIONS_LIST_GRID}`}
+            >
+              <button
+                type="button"
+                onClick={() => onOpen(collection.id)}
+                className="flex min-w-0 flex-1 items-center gap-3 text-left md:contents"
+              >
+                <InventoryCollectionCover
+                  coverImageUrl={collection.cover_image_url}
+                  previewItems={collectionItems}
+                  variant="inline"
+                />
+                <div className="min-w-0 flex-1 md:contents">
+                  <div className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-zinc-900">
+                      {collection.icon ? `${collection.icon} ` : ""}
+                      {collection.title}
+                    </span>
+                    {collection.subtitle ? (
+                      <span className="mt-0.5 block truncate text-xs text-zinc-600">
+                        {collection.subtitle}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="hidden text-right text-sm tabular-nums text-zinc-900 md:block">
+                    {stats.owned}
+                  </span>
+                  <span className="hidden text-right text-sm tabular-nums text-zinc-900 md:block">
+                    {stats.wishlist}
+                  </span>
+                  <span className="hidden text-right text-sm font-medium tabular-nums text-zinc-900 md:block">
+                    {stats.total}
+                  </span>
+                </div>
+              </button>
+              <CollectionListRowActions
+                owned={stats.owned}
+                wishlist={stats.wishlist}
+                total={stats.total}
+                onEdit={() => onEdit(collection)}
+                onDelete={() => onDelete(collection)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function CollectionListRowActions({
+  owned,
+  wishlist,
+  total,
+  onEdit,
+  onDelete,
+}: {
+  owned: number;
+  wishlist: number;
+  total: number;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 flex-col items-end gap-1 md:flex-row md:items-center md:gap-2">
+      <span className="text-xs tabular-nums text-zinc-600 md:hidden">
+        {owned} owned · {wishlist} wish · {total} total
+      </span>
+      <div className="flex gap-1">
+        <button
+          type="button"
+          onClick={onEdit}
+          className="rounded-lg border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+        >
+          Edit
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          className="rounded-lg border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+        >
+          Delete
+        </button>
+      </div>
+    </div>
   );
 }
 

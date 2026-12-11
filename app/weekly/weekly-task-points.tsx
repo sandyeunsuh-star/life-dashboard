@@ -50,7 +50,7 @@ export function WeeklyTaskPointsPicker({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 opacity-0 transition hover:bg-zinc-100 hover:text-zinc-900 group-hover:opacity-100"
+        className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-zinc-500 opacity-100 transition hover:bg-zinc-100 hover:text-zinc-900 md:opacity-0 md:group-hover:opacity-100"
         aria-label="Tidy Guild points"
       >
         {value > 0 ? `+${value}` : "Pts"}

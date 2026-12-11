@@ -14,6 +14,8 @@ export function serializeWeeklyTaskForStorage(task: WeeklyTask): WeeklyTask {
     ...(points > 0 ? { points } : {}),
     ...(task.tidy_task_id ? { tidy_task_id: task.tidy_task_id } : {}),
     ...(task.category_id ? { category_id: task.category_id } : {}),
+    ...(task.icon_key ? { icon_key: task.icon_key } : {}),
+    ...(task.color_token ? { color_token: task.color_token } : {}),
     ...(anytime_claim_count > 0 ? { anytime_claim_count } : {}),
   };
 }

@@ -437,11 +437,13 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
           formatSupabaseError(result.error ?? "Could not save your banner settings."),
         );
       }
-      setBannerUrl(result.data.home_banner_url);
+      const savedUrl = result.data.home_banner_url?.trim() || null;
+      setBannerUrl(savedUrl);
       setBannerColor(result.data.home_banner_color);
       setNotice("Home banner updated.");
+      router.refresh();
     },
-    [supabase],
+    [router, supabase],
   );
 
   async function spinRandomRecord() {
@@ -510,6 +512,7 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
           {bannerUrl ? (
             <>
               <img
+                key={bannerUrl}
                 src={bannerUrl}
                 alt=""
                 className="absolute inset-0 size-full object-cover"
@@ -545,6 +548,7 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
               homeBannerUrl={bannerUrl}
               homeBannerColor={bannerColor}
               onSave={saveBanner}
+              onUploadedUrl={(url) => setBannerUrl(url || null)}
             />
           </div>
         ) : null}

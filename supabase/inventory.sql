@@ -2,6 +2,7 @@ create table if not exists public.inventory_collections (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   title text not null check (length(btrim(title)) > 0),
+  subtitle text,
   description text,
   icon text,
   cover_image_url text,

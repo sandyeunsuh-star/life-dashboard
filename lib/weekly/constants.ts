@@ -29,9 +29,23 @@ export type WeeklyTask = {
   /** Linked tidy_tasks.id — completion sync, no double points from weekly. */
   tidy_task_id?: string | null;
   category_id?: string | null;
+  /** Denormalized from category when set from template or picker. */
+  icon_key?: string | null;
+  color_token?: string | null;
   /** Same-day anytime claims pinned on Today's column. */
   anytime_claim_count?: number;
 };
+
+export type RecurringTemplateTask = {
+  title: string;
+  categoryId: string | null;
+  points: number;
+};
+
+/** Stored in `user_settings.recurring_template` — strings are legacy rows. */
+export type RecurringTemplateEntry = string | RecurringTemplateTask;
+
+export type RecurringTemplate = Record<DayKey, RecurringTemplateEntry[]>;
 
 export const WEEKLY_TIDY_POINT_PRESETS = [0, 10, 20, 30] as const;
 
@@ -46,8 +60,6 @@ export const EMPTY_WEEKLY_DAYS: WeeklyDays = {
   saturday: [],
   sunday: [],
 };
-
-export type RecurringTemplate = Record<DayKey, string[]>;
 
 export const DEFAULT_RECURRING_TEMPLATE: RecurringTemplate = {
   monday: ["Gym: ", "Running: "],
