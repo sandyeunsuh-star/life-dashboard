@@ -12,6 +12,12 @@ create table if not exists public.ledger_payoff_loans (
   annual_interest_rate numeric(8, 4) not null default 0 check (annual_interest_rate >= 0),
   term_months integer not null check (term_months > 0),
   start_date date not null,
+  payment_day_of_month integer check (
+    payment_day_of_month is null
+    or (payment_day_of_month >= 1 and payment_day_of_month <= 31)
+  ),
+  interest_basis text not null default 'actual_365'
+    check (interest_basis in ('actual_365', 'monthly_12')),
   custom_monthly_payment numeric(14, 0),
   prepayment_fee_rate numeric(8, 4) not null default 0 check (prepayment_fee_rate >= 0),
   fee_free_after_date date not null,
@@ -132,3 +138,20 @@ alter table public.tidy_point_logs
     'habit_graduation', 'gratitude', 'home_lab', 'ledger_win', 'annual_goal',
     'library_book', 'apothecary', 'kitchen_pantry', 'kitchen_recipe', 'ledger_payoff'
   ));
+
+-- Run on existing Supabase projects that already created ledger_payoff_loans:
+alter table public.ledger_payoff_loans
+  add column if not exists payment_day_of_month integer check (
+    payment_day_of_month is null
+    or (payment_day_of_month >= 1 and payment_day_of_month <= 31)
+  );
+
+alter table public.ledger_payoff_loans
+  add column if not exists interest_basis text not null default 'actual_365';
+
+alter table public.ledger_payoff_loans
+  drop constraint if exists ledger_payoff_loans_interest_basis_check;
+
+alter table public.ledger_payoff_loans
+  add constraint ledger_payoff_loans_interest_basis_check
+  check (interest_basis in ('actual_365', 'monthly_12'));

@@ -3,6 +3,8 @@ export type LedgerPayoffAmortizationType =
   | "equal_principal"
   | "custom";
 
+export type LedgerPayoffInterestBasis = "actual_365" | "monthly_12";
+
 export type LedgerPayoffPaymentKind =
   | "scheduled"
   | "manual_override"
@@ -39,6 +41,8 @@ export type LedgerPayoffLoan = {
   annual_interest_rate: number;
   term_months: number;
   start_date: string;
+  payment_day_of_month: number | null;
+  interest_basis: LedgerPayoffInterestBasis;
   custom_monthly_payment: number | null;
   prepayment_fee_rate: number;
   fee_free_after_date: string;
@@ -94,6 +98,8 @@ export type UpsertLedgerPayoffLoanInput = {
   annual_interest_rate: number;
   term_months: number;
   start_date: string;
+  payment_day_of_month?: number | null;
+  interest_basis?: LedgerPayoffInterestBasis;
   custom_monthly_payment?: number | null;
   prepayment_fee_rate?: number;
   fee_free_after_date?: string;

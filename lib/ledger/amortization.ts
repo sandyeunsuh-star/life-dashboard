@@ -1,5 +1,6 @@
 import type {
   LedgerPayoffAmortizationType,
+  LedgerPayoffInterestBasis,
   LedgerPayoffLoan,
   LedgerPayoffPayment,
 } from "@/lib/supabase/types/ledger-payoff";
@@ -7,6 +8,7 @@ import type {
 export type AmortizationScheduleRow = {
   periodIndex: number;
   periodMonth: string;
+  paymentDueDate: string;
   payment: number;
   principal: number;
   interest: number;
@@ -46,27 +48,117 @@ function monthlyRate(annualPercent: number) {
   return annualPercent / 100 / 12;
 }
 
+function isoUtc(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function daysInMonthUtc(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function clampPaymentDay(year: number, month: number, paymentDay: number): number {
+  return Math.min(paymentDay, daysInMonthUtc(year, month));
+}
+
+function addMonthsPreserveDay(isoDate: string, months: number, paymentDay: number): string {
+  const [y, m] = isoDate.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1 + months, 1));
+  const ny = date.getUTCFullYear();
+  const nm = date.getUTCMonth() + 1;
+  const day = clampPaymentDay(ny, nm, paymentDay);
+  return isoUtc(ny, nm, day);
+}
+
 function addMonths(isoDate: string, months: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1 + months, d));
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+  return isoUtc(
+    date.getUTCFullYear(),
+    date.getUTCMonth() + 1,
+    date.getUTCDate(),
+  );
+}
+
+export function defaultPaymentDayOfMonth(startDate: string): number {
+  return Number(startDate.split("-")[2]);
+}
+
+export function resolvePaymentDayOfMonth(
+  startDate: string,
+  paymentDayOfMonth: number | null | undefined,
+): number {
+  if (
+    paymentDayOfMonth != null &&
+    paymentDayOfMonth >= 1 &&
+    paymentDayOfMonth <= 31
+  ) {
+    return paymentDayOfMonth;
+  }
+  return defaultPaymentDayOfMonth(startDate);
+}
+
+/** First scheduled due date on or after loan start (Korean monthly billing day). */
+export function firstPaymentDueDate(
+  startDate: string,
+  paymentDayOfMonth?: number | null,
+): string {
+  const paymentDay = resolvePaymentDayOfMonth(startDate, paymentDayOfMonth);
+  const [y, m] = startDate.split("-").map(Number);
+  let candidate = isoUtc(y, m, clampPaymentDay(y, m, paymentDay));
+  if (candidate < startDate) {
+    candidate = addMonthsPreserveDay(candidate, 1, paymentDay);
+  }
+  return candidate;
+}
+
+export function paymentDueDateForPeriod(
+  startDate: string,
+  periodIndex: number,
+  paymentDayOfMonth?: number | null,
+): string {
+  const paymentDay = resolvePaymentDayOfMonth(startDate, paymentDayOfMonth);
+  const first = firstPaymentDueDate(startDate, paymentDay);
+  if (periodIndex <= 0) return first;
+  return addMonthsPreserveDay(first, periodIndex, paymentDay);
 }
 
 export function periodMonthFromStart(startDate: string, periodIndex: number): string {
-  const [y, m] = startDate.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1 + periodIndex, 1));
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+  const due = paymentDueDateForPeriod(startDate, periodIndex);
+  return due.slice(0, 7);
 }
 
 export function todayIsoDate(): string {
   const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return isoUtc(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
 export function monthsBetween(startIso: string, endIso: string): number {
   const [sy, sm] = startIso.split("-").map(Number);
   const [ey, em] = endIso.split("-").map(Number);
   return (ey - sy) * 12 + (em - sm);
+}
+
+function daysBetweenInclusiveStart(isoStart: string, isoEnd: string): number {
+  const [sy, sm, sd] = isoStart.split("-").map(Number);
+  const [ey, em, ed] = isoEnd.split("-").map(Number);
+  const startMs = Date.UTC(sy, sm - 1, sd);
+  const endMs = Date.UTC(ey, em - 1, ed);
+  return Math.max(0, Math.round((endMs - startMs) / 86_400_000));
+}
+
+function periodInterest(
+  balance: number,
+  annualRatePercent: number,
+  interestBasis: LedgerPayoffInterestBasis,
+  daysInPeriod: number,
+): number {
+  if (balance <= 0 || annualRatePercent <= 0) return 0;
+  if (interestBasis === "monthly_12") {
+    return Math.round(balance * monthlyRate(annualRatePercent));
+  }
+  return Math.round(
+    balance * (annualRatePercent / 100) * (daysInPeriod / 365),
+  );
 }
 
 export function calculateEqualMonthlyPayment(
@@ -99,25 +191,24 @@ export function calculatePrepaymentFee(
   return Math.round(prorated);
 }
 
-function scheduledPaymentAmount(
+function fixedMonthlyPaymentAmount(
   amortizationType: LedgerPayoffAmortizationType,
-  balance: number,
   originalPrincipal: number,
   annualRatePercent: number,
   termMonths: number,
-  periodIndex: number,
   customMonthlyPayment: number | null,
 ): number {
-  const r = monthlyRate(annualRatePercent);
-  if (amortizationType === "equal_principal") {
-    const principalSlice = originalPrincipal / termMonths;
-    const interest = balance * r;
-    return Math.round(principalSlice + interest);
-  }
   if (amortizationType === "custom" && customMonthlyPayment != null) {
     return Math.round(customMonthlyPayment);
   }
-  return calculateEqualMonthlyPayment(originalPrincipal, annualRatePercent, termMonths);
+  if (amortizationType === "equal_principal") {
+    return 0;
+  }
+  return calculateEqualMonthlyPayment(
+    originalPrincipal,
+    annualRatePercent,
+    termMonths,
+  );
 }
 
 export type BuildScheduleOptions = {
@@ -126,6 +217,8 @@ export type BuildScheduleOptions = {
   annualInterestRate: number;
   termMonths: number;
   startDate: string;
+  paymentDayOfMonth?: number | null;
+  interestBasis?: LedgerPayoffInterestBasis;
   amortizationType: LedgerPayoffAmortizationType;
   customMonthlyPayment: number | null;
   prepaymentFeeRate: number;
@@ -133,6 +226,8 @@ export type BuildScheduleOptions = {
   payments?: LedgerPayoffPayment[];
   extraPrincipalByMonth?: Map<string, number>;
   asOfDate?: string;
+  /** When true, snap balance to currentPrincipal at the as-of installment (mid-stream loans). */
+  midStreamAnchor?: boolean;
 };
 
 function paymentMapByPeriod(payments: LedgerPayoffPayment[] = []) {
@@ -150,14 +245,34 @@ function paymentMapByPeriod(payments: LedgerPayoffPayment[] = []) {
   return { overrides, extras };
 }
 
+function hasLoggedExtraPayments(payments: LedgerPayoffPayment[]): boolean {
+  return payments.some((payment) => payment.extra_principal > 0);
+}
+
+function anchorPeriodIndex(
+  startDate: string,
+  paymentDayOfMonth: number | null | undefined,
+  asOfDate: string,
+  termMonths: number,
+): number {
+  for (let i = 0; i < termMonths && i < MAX_MONTHS; i++) {
+    const due = paymentDueDateForPeriod(startDate, i, paymentDayOfMonth);
+    if (due > asOfDate) return Math.max(0, i - 1);
+  }
+  return Math.max(0, termMonths - 1);
+}
+
 export function buildAmortizationSchedule(
   options: BuildScheduleOptions,
 ): AmortizationScheduleRow[] {
   const {
     originalPrincipal,
+    currentPrincipal,
     annualInterestRate,
     termMonths,
     startDate,
+    paymentDayOfMonth,
+    interestBasis = "actual_365",
     amortizationType,
     customMonthlyPayment,
     prepaymentFeeRate,
@@ -169,11 +284,30 @@ export function buildAmortizationSchedule(
   const { overrides, extras } = paymentMapByPeriod(payments);
   const rows: AmortizationScheduleRow[] = [];
   let balance = originalPrincipal;
-  const r = monthlyRate(annualInterestRate);
-  const todayYm = asOfDate.slice(0, 7);
+  const fixedPayment = fixedMonthlyPaymentAmount(
+    amortizationType,
+    originalPrincipal,
+    annualInterestRate,
+    termMonths,
+    customMonthlyPayment,
+  );
+  const midStreamAnchor =
+    options.midStreamAnchor ??
+    (!hasLoggedExtraPayments(payments) &&
+      currentPrincipal < originalPrincipal);
+  const anchorIndex = midStreamAnchor
+    ? anchorPeriodIndex(startDate, paymentDayOfMonth, asOfDate, termMonths)
+    : -1;
+
+  let prevAccrualDate = startDate;
 
   for (let i = 0; i < termMonths && balance > 0 && i < MAX_MONTHS; i++) {
-    const periodMonth = periodMonthFromStart(startDate, i);
+    const paymentDueDate = paymentDueDateForPeriod(
+      startDate,
+      i,
+      paymentDayOfMonth,
+    );
+    const periodMonth = paymentDueDate.slice(0, 7);
     const override = overrides.get(periodMonth);
     const extra =
       extras.get(periodMonth) ??
@@ -185,58 +319,71 @@ export function buildAmortizationSchedule(
     let prepaymentFee = 0;
     let note: string | null = null;
 
+    const daysInPeriod = daysBetweenInclusiveStart(
+      prevAccrualDate,
+      paymentDueDate,
+    );
+
     if (override) {
       interest = Math.round(override.interest_amount);
       principal = Math.round(override.principal_amount);
       payment = principal + interest;
       note = override.note;
-    } else {
-      payment = scheduledPaymentAmount(
-        amortizationType,
+    } else if (amortizationType === "equal_principal") {
+      const principalSlice = Math.round(originalPrincipal / termMonths);
+      interest = periodInterest(
         balance,
-        originalPrincipal,
         annualInterestRate,
-        termMonths,
-        i,
-        customMonthlyPayment,
+        interestBasis,
+        daysInPeriod,
       );
-      interest = Math.round(balance * r);
-      if (amortizationType === "equal_principal") {
-        principal = Math.min(
-          Math.round(originalPrincipal / termMonths),
-          balance,
-        );
-      } else {
-        principal = Math.min(Math.max(payment - interest, 0), balance);
-      }
+      principal = Math.min(principalSlice, balance);
       payment = principal + interest;
+    } else {
+      interest = periodInterest(
+        balance,
+        annualInterestRate,
+        interestBasis,
+        daysInPeriod,
+      );
+      payment = fixedPayment;
+      principal = Math.min(Math.max(payment - interest, 0), balance);
+      if (principal + interest !== payment && balance >= payment - interest) {
+        payment = principal + interest;
+      }
     }
 
     if (extra > 0) {
-      const payDate = `${periodMonth}-15`;
       prepaymentFee = calculatePrepaymentFee(
         extra,
         prepaymentFeeRate,
-        payDate,
+        paymentDueDate,
         startDate,
         feeFreeAfterDate,
       );
     }
 
-    const totalPrincipal = Math.min(principal + extra, balance);
+    let totalPrincipal = Math.min(principal + extra, balance);
     balance = Math.max(balance - totalPrincipal, 0);
+
+    if (anchorIndex >= 0 && i === anchorIndex) {
+      balance = Math.max(currentPrincipal - (extra > 0 ? extra : 0), 0);
+    }
+
+    prevAccrualDate = paymentDueDate;
 
     rows.push({
       periodIndex: i,
       periodMonth,
+      paymentDueDate,
       payment: payment + extra,
       principal: totalPrincipal,
       interest,
       extraPrincipal: extra,
       prepaymentFee,
       endingBalance: Math.round(balance),
-      isActual: periodMonth <= todayYm,
-      isPast: periodMonth < todayYm,
+      isActual: paymentDueDate <= asOfDate,
+      isPast: paymentDueDate < asOfDate,
       overrideNote: note,
     });
 
@@ -260,33 +407,64 @@ export function debtFreeMonth(schedule: AmortizationScheduleRow[]): string | nul
   return last?.endingBalance === 0 ? last.periodMonth : null;
 }
 
-export function balanceOnOriginalScheduleAt(
+function scheduleOptionsFromLoan(
   loan: Pick<
     LedgerPayoffLoan,
     | "original_principal"
+    | "current_principal"
     | "annual_interest_rate"
     | "term_months"
     | "start_date"
+    | "payment_day_of_month"
+    | "interest_basis"
     | "amortization_type"
     | "custom_monthly_payment"
     | "prepayment_fee_rate"
     | "fee_free_after_date"
-    | "current_principal"
   >,
-  asOfDate: string = todayIsoDate(),
-): number {
-  const schedule = buildAmortizationSchedule({
+  payments: LedgerPayoffPayment[] = [],
+  asOfDate?: string,
+  extraPrincipalByMonth?: Map<string, number>,
+): BuildScheduleOptions {
+  return {
     originalPrincipal: loan.original_principal,
     currentPrincipal: loan.current_principal,
     annualInterestRate: loan.annual_interest_rate,
     termMonths: loan.term_months,
     startDate: loan.start_date,
+    paymentDayOfMonth: loan.payment_day_of_month,
+    interestBasis: loan.interest_basis ?? "actual_365",
     amortizationType: loan.amortization_type,
     customMonthlyPayment: loan.custom_monthly_payment,
     prepaymentFeeRate: loan.prepayment_fee_rate,
     feeFreeAfterDate: loan.fee_free_after_date,
-    payments: [],
+    payments,
+    extraPrincipalByMonth,
     asOfDate,
+  };
+}
+
+export function balanceOnOriginalScheduleAt(
+  loan: Pick<
+    LedgerPayoffLoan,
+    | "original_principal"
+    | "current_principal"
+    | "annual_interest_rate"
+    | "term_months"
+    | "start_date"
+    | "payment_day_of_month"
+    | "interest_basis"
+    | "amortization_type"
+    | "custom_monthly_payment"
+    | "prepayment_fee_rate"
+    | "fee_free_after_date"
+  >,
+  asOfDate: string = todayIsoDate(),
+): number {
+  const schedule = buildAmortizationSchedule({
+    ...scheduleOptionsFromLoan(loan, [], asOfDate),
+    payments: [],
+    midStreamAnchor: false,
   });
   const ym = asOfDate.slice(0, 7);
   const row =
@@ -299,19 +477,9 @@ export function buildScheduleWithActualPayments(
   payments: LedgerPayoffPayment[],
   asOfDate: string = todayIsoDate(),
 ): AmortizationScheduleRow[] {
-  return buildAmortizationSchedule({
-    originalPrincipal: loan.original_principal,
-    currentPrincipal: loan.current_principal,
-    annualInterestRate: loan.annual_interest_rate,
-    termMonths: loan.term_months,
-    startDate: loan.start_date,
-    amortizationType: loan.amortization_type,
-    customMonthlyPayment: loan.custom_monthly_payment,
-    prepaymentFeeRate: loan.prepayment_fee_rate,
-    feeFreeAfterDate: loan.fee_free_after_date,
-    payments,
-    asOfDate,
-  });
+  return buildAmortizationSchedule(
+    scheduleOptionsFromLoan(loan, payments, asOfDate),
+  );
 }
 
 export function computePayoffInsights(
@@ -319,6 +487,7 @@ export function computePayoffInsights(
   payments: LedgerPayoffPayment[],
   asOfDate: string = todayIsoDate(),
 ): LoanPayoffInsights {
+  const loggedExtras = hasLoggedExtraPayments(payments);
   const baselineBalance = balanceOnOriginalScheduleAt(loan, asOfDate);
   const percentPaid =
     loan.original_principal > 0
@@ -330,40 +499,31 @@ export function computePayoffInsights(
       : 0;
 
   const baselineSchedule = buildAmortizationSchedule({
-    originalPrincipal: loan.original_principal,
-    currentPrincipal: loan.current_principal,
-    annualInterestRate: loan.annual_interest_rate,
-    termMonths: loan.term_months,
-    startDate: loan.start_date,
-    amortizationType: loan.amortization_type,
-    customMonthlyPayment: loan.custom_monthly_payment,
-    prepaymentFeeRate: loan.prepayment_fee_rate,
-    feeFreeAfterDate: loan.fee_free_after_date,
-    payments: [],
-    asOfDate,
+    ...scheduleOptionsFromLoan(loan, [], asOfDate),
+    midStreamAnchor: !loggedExtras,
   });
 
   const actualSchedule = buildScheduleWithActualPayments(loan, payments, asOfDate);
   const baselineDebtFreeMonth = debtFreeMonth(baselineSchedule);
   const acceleratedDebtFreeMonth = debtFreeMonth(actualSchedule);
 
-  const todayYm = asOfDate.slice(0, 7);
-  const monthsFromStart = Math.max(
-    0,
-    monthsBetween(loan.start_date.slice(0, 7) + "-01", asOfDate),
-  );
-
   let monthsAhead = 0;
-  if (baselineDebtFreeMonth && acceleratedDebtFreeMonth) {
-    monthsAhead =
-      monthsBetween(acceleratedDebtFreeMonth + "-01", baselineDebtFreeMonth + "-01");
-  } else if (baselineBalance > loan.current_principal) {
-    const progressGap = baselineBalance - loan.current_principal;
-    const avgPrincipalPerMonth =
-      loan.original_principal / Math.max(loan.term_months, 1);
-    monthsAhead = avgPrincipalPerMonth > 0 ? progressGap / avgPrincipalPerMonth : 0;
+  if (loggedExtras) {
+    if (baselineDebtFreeMonth && acceleratedDebtFreeMonth) {
+      monthsAhead = monthsBetween(
+        acceleratedDebtFreeMonth + "-01",
+        baselineDebtFreeMonth + "-01",
+      );
+    } else if (baselineBalance > loan.current_principal) {
+      const progressGap = baselineBalance - loan.current_principal;
+      const avgPrincipalPerMonth =
+        loan.original_principal / Math.max(loan.term_months, 1);
+      monthsAhead =
+        avgPrincipalPerMonth > 0 ? progressGap / avgPrincipalPerMonth : 0;
+    }
   }
 
+  const todayYm = asOfDate.slice(0, 7);
   const baselineRemaining = sumRemainingInterest(baselineSchedule, todayYm);
   const actualRemaining = sumRemainingInterest(actualSchedule, todayYm);
 
@@ -399,18 +559,8 @@ export function simulateExtraPrincipal(
   const baselineInterest = baselineSchedule.reduce((s, r) => s + r.interest, 0);
 
   const boostedSchedule = buildAmortizationSchedule({
-    originalPrincipal: loan.original_principal,
+    ...scheduleOptionsFromLoan(loan, payments, paymentDate, extraMap),
     currentPrincipal: Math.max(loan.current_principal - extraPrincipal, 0),
-    annualInterestRate: loan.annual_interest_rate,
-    termMonths: loan.term_months,
-    startDate: loan.start_date,
-    amortizationType: loan.amortization_type,
-    customMonthlyPayment: loan.custom_monthly_payment,
-    prepaymentFeeRate: loan.prepayment_fee_rate,
-    feeFreeAfterDate: loan.fee_free_after_date,
-    payments,
-    extraPrincipalByMonth: extraMap,
-    asOfDate: paymentDate,
   });
 
   const fee = calculatePrepaymentFee(
@@ -431,21 +581,11 @@ export function simulateExtraPrincipal(
   const reapplySchedule =
     reapplyExtra > 0
       ? buildAmortizationSchedule({
-          originalPrincipal: loan.original_principal,
+          ...scheduleOptionsFromLoan(loan, payments, paymentDate, extraMap),
           currentPrincipal: Math.max(
             loan.current_principal - extraPrincipal - reapplyExtra,
             0,
           ),
-          annualInterestRate: loan.annual_interest_rate,
-          termMonths: loan.term_months,
-          startDate: loan.start_date,
-          amortizationType: loan.amortization_type,
-          customMonthlyPayment: loan.custom_monthly_payment,
-          prepaymentFeeRate: loan.prepayment_fee_rate,
-          feeFreeAfterDate: loan.fee_free_after_date,
-          payments,
-          extraPrincipalByMonth: extraMap,
-          asOfDate: paymentDate,
         })
       : boostedSchedule;
 

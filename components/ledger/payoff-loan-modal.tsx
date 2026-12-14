@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 
 import { calculateEqualMonthlyPayment, defaultFeeFreeAfterDate } from "@/lib/ledger/amortization";
 import type { LedgerItem } from "@/lib/supabase/types/ledger";
+import { defaultPaymentDayOfMonth } from "@/lib/ledger/amortization";
 import type {
   LedgerPayoffAmortizationType,
+  LedgerPayoffInterestBasis,
   LedgerPayoffLoan,
 } from "@/lib/supabase/types/ledger-payoff";
 
@@ -20,6 +22,8 @@ export type PayoffLoanFormValues = {
   annual_interest_rate: string;
   term_months: string;
   start_date: string;
+  payment_day_of_month: string;
+  interest_basis: LedgerPayoffInterestBasis;
   custom_monthly_payment: string;
   prepayment_fee_rate: string;
   fee_free_after_date: string;
@@ -45,6 +49,8 @@ function toForm(loan: LedgerPayoffLoan | null): PayoffLoanFormValues {
       annual_interest_rate: "4.5",
       term_months: "360",
       start_date: today,
+      payment_day_of_month: String(defaultPaymentDayOfMonth(today)),
+      interest_basis: "actual_365",
       custom_monthly_payment: "",
       prepayment_fee_rate: "0",
       fee_free_after_date: defaultFeeFreeAfterDate(today),
@@ -60,6 +66,11 @@ function toForm(loan: LedgerPayoffLoan | null): PayoffLoanFormValues {
     annual_interest_rate: String(loan.annual_interest_rate),
     term_months: String(loan.term_months),
     start_date: loan.start_date,
+    payment_day_of_month:
+      loan.payment_day_of_month != null
+        ? String(loan.payment_day_of_month)
+        : String(defaultPaymentDayOfMonth(loan.start_date)),
+    interest_basis: loan.interest_basis ?? "actual_365",
     custom_monthly_payment:
       loan.custom_monthly_payment != null
         ? String(loan.custom_monthly_payment)
@@ -235,18 +246,68 @@ export function PayoffLoanModal({
               value={form.start_date}
               onChange={(e) => {
                 const start = e.target.value;
-                setForm((f) => ({
-                  ...f,
-                  start_date: start,
-                  fee_free_after_date:
-                    f.fee_free_after_date === defaultFeeFreeAfterDate(f.start_date)
-                      ? defaultFeeFreeAfterDate(start)
-                      : f.fee_free_after_date,
-                }));
+                setForm((f) => {
+                  const dayDefault = String(defaultPaymentDayOfMonth(start));
+                  const dayMatchesStart =
+                    f.payment_day_of_month ===
+                    String(defaultPaymentDayOfMonth(f.start_date));
+                  return {
+                    ...f,
+                    start_date: start,
+                    payment_day_of_month: dayMatchesStart
+                      ? dayDefault
+                      : f.payment_day_of_month,
+                    fee_free_after_date:
+                      f.fee_free_after_date ===
+                      defaultFeeFreeAfterDate(f.start_date)
+                        ? defaultFeeFreeAfterDate(start)
+                        : f.fee_free_after_date,
+                  };
+                });
               }}
               className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-zinc-400"
             />
           </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm">
+              <span className="text-zinc-700">Monthly payment day</span>
+              <input
+                required
+                type="number"
+                min={1}
+                max={31}
+                inputMode="numeric"
+                value={form.payment_day_of_month}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    payment_day_of_month: e.target.value,
+                  }))
+                }
+                className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-zinc-400"
+              />
+              <span className="mt-1 block text-xs text-zinc-500">
+                매월 이 날짜에 상환 (예: 1일)
+              </span>
+            </label>
+            <label className="block text-sm">
+              <span className="text-zinc-700">Interest basis</span>
+              <select
+                value={form.interest_basis}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    interest_basis: e.target.value as LedgerPayoffInterestBasis,
+                  }))
+                }
+                className="mt-1 w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-zinc-400"
+              >
+                <option value="actual_365">Actual / 365 (은행 분할상환표)</option>
+                <option value="monthly_12">Monthly ÷ 12</option>
+              </select>
+            </label>
+          </div>
 
           {form.amortization_type === "custom" ? (
             <label className="block text-sm">

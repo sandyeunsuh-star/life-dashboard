@@ -59,7 +59,7 @@ export function PayoffScheduleTable({
           <table className="w-full min-w-[640px] text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-100 text-zinc-500">
-                <th className="py-2 pr-2 font-medium">Month</th>
+                <th className="py-2 pr-2 font-medium">Due date</th>
                 <th className="py-2 pr-2 font-medium">Payment</th>
                 <th className="py-2 pr-2 font-medium">Principal</th>
                 <th className="py-2 pr-2 font-medium">Interest</th>
@@ -81,7 +81,7 @@ export function PayoffScheduleTable({
                       onClick={() => onEditRow(row)}
                       className="rounded px-1 hover:bg-zinc-100"
                     >
-                      {row.periodMonth}
+                      {row.paymentDueDate}
                     </button>
                   </td>
                   <td className="py-2 pr-2 tabular-nums">

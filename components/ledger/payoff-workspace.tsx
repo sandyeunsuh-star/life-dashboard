@@ -136,6 +136,8 @@ export function PayoffWorkspace({ initial, ledgerItems }: Props) {
       annual_interest_rate: Number(values.annual_interest_rate),
       term_months: parseNum(values.term_months),
       start_date: values.start_date,
+      payment_day_of_month: Number(values.payment_day_of_month),
+      interest_basis: values.interest_basis,
       custom_monthly_payment: values.custom_monthly_payment
         ? parseNum(values.custom_monthly_payment)
         : null,

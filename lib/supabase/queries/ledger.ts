@@ -6,6 +6,7 @@ import { insertTidyPointLog } from "@/lib/supabase/tidy-point-log";
 import {
   calculatePrepaymentFee,
   defaultFeeFreeAfterDate,
+  defaultPaymentDayOfMonth,
 } from "@/lib/ledger/amortization";
 import type {
   LedgerAnchor,
@@ -472,12 +473,18 @@ function parseCalmPrefs(raw: unknown): LedgerPayoffCalmPrefs {
 }
 
 function mapPayoffLoan(row: LedgerPayoffLoan): LedgerPayoffLoan {
+  const payment_day_of_month =
+    row.payment_day_of_month != null
+      ? Number(row.payment_day_of_month)
+      : null;
   return {
     ...row,
     original_principal: Number(row.original_principal),
     current_principal: Number(row.current_principal),
     annual_interest_rate: Number(row.annual_interest_rate),
     term_months: Number(row.term_months),
+    payment_day_of_month,
+    interest_basis: row.interest_basis ?? "actual_365",
     custom_monthly_payment:
       row.custom_monthly_payment != null
         ? Number(row.custom_monthly_payment)
@@ -511,7 +518,7 @@ function mapPayoffMilestone(row: LedgerPayoffMilestone): LedgerPayoffMilestone {
 }
 
 const PAYOFF_LOAN_SELECT =
-  "id, user_id, name, linked_ledger_item_id, amortization_type, original_principal, current_principal, annual_interest_rate, term_months, start_date, custom_monthly_payment, prepayment_fee_rate, fee_free_after_date, calm_prefs, sort_order, created_at, updated_at";
+  "id, user_id, name, linked_ledger_item_id, amortization_type, original_principal, current_principal, annual_interest_rate, term_months, start_date, payment_day_of_month, interest_basis, custom_monthly_payment, prepayment_fee_rate, fee_free_after_date, calm_prefs, sort_order, created_at, updated_at";
 
 export async function fetchLedgerPayoffSnapshot(
   supabase: SupabaseClient,
@@ -580,7 +587,12 @@ export async function upsertLedgerPayoffLoan(
     ...input.calm_prefs,
   };
 
-  const row = {
+  const paymentDay =
+    input.payment_day_of_month != null
+      ? Math.min(31, Math.max(1, Math.round(input.payment_day_of_month)))
+      : defaultPaymentDayOfMonth(input.start_date);
+
+  const baseRow = {
     user_id: user.id,
     name: input.name.trim(),
     linked_ledger_item_id: input.linked_ledger_item_id ?? null,
@@ -590,6 +602,8 @@ export async function upsertLedgerPayoffLoan(
     annual_interest_rate: input.annual_interest_rate,
     term_months: Math.round(input.term_months),
     start_date: input.start_date,
+    payment_day_of_month: paymentDay,
+    interest_basis: input.interest_basis ?? "actual_365",
     custom_monthly_payment:
       input.custom_monthly_payment != null
         ? Math.round(input.custom_monthly_payment)
@@ -597,21 +611,20 @@ export async function upsertLedgerPayoffLoan(
     prepayment_fee_rate: input.prepayment_fee_rate ?? 0,
     fee_free_after_date: feeFree,
     calm_prefs,
-    sort_order: Date.now(),
     updated_at: new Date().toISOString(),
   };
 
   const result = input.id
     ? await supabase
         .from("ledger_payoff_loans")
-        .update(row)
+        .update(baseRow)
         .eq("id", input.id)
         .eq("user_id", user.id)
         .select(PAYOFF_LOAN_SELECT)
         .single()
     : await supabase
         .from("ledger_payoff_loans")
-        .insert(row)
+        .insert({ ...baseRow, sort_order: 0 })
         .select(PAYOFF_LOAN_SELECT)
         .single();
 
