@@ -70,6 +70,7 @@ import type {
   TidyReward,
   TidyTask,
 } from "@/lib/supabase/types/tidy";
+import { TIDY_GUILD_DISPLAY_NAME } from "@/lib/navigation/display-labels";
 
 type GuildView = "quests" | "habits" | "history";
 
@@ -656,7 +657,7 @@ export function TidyGuildDashboard({ initial }: TidyGuildDashboardProps) {
       <header className="mb-6 flex w-full min-w-0 flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
-            Tidy Guild
+            {TIDY_GUILD_DISPLAY_NAME}
           </h1>
           <p className="mt-1 text-sm text-zinc-600">
             Complete quests, earn points, unlock rewards.

@@ -18,6 +18,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { HomeBannerEditor } from "@/app/home-hub/home-banner-editor";
+import { TIDY_GUILD_DISPLAY_NAME } from "@/lib/navigation/display-labels";
 import { TidyGuildProgressStrip } from "@/app/weekly/tidy-guild-progress-strip";
 import { WeeklyTaskPointsBadge } from "@/app/weekly/weekly-task-points";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
@@ -560,7 +561,7 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
                 href="/tidy-guild"
                 className="rounded-full border border-stone-200 px-3 py-1.5 text-[10px] font-medium text-stone-700 hover:bg-[#FAF9F6]"
               >
-                Tidy Guild →
+                {TIDY_GUILD_DISPLAY_NAME} →
               </Link>
               <Link
                 href="/weekly"

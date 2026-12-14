@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { LifeSidebar } from "@/components/life-sidebar";
 import { TopNav } from "@/components/top-nav";
+import { PinnedNavProvider } from "@/lib/navigation/use-pinned-nav";
 
 const SIDEBAR_STORAGE_KEY = "life-sidebar-collapsed";
 const SIDEBAR_CHANGE_EVENT = "life-sidebar-change";
@@ -52,20 +53,22 @@ export function LifeShell({ children }: { children: ReactNode }) {
   }, [mobileMenuOpen]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-50">
-      <TopNav
-        menuOpen={mobileMenuOpen}
-        onOpenMenu={() => setMobileMenuOpen(true)}
-      />
-      <div className="flex min-w-0 flex-1 items-stretch">
-        <LifeSidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapsed={toggleSidebar}
-          mobileOpen={mobileMenuOpen}
-          onCloseMobile={() => setMobileMenuOpen(false)}
+    <PinnedNavProvider>
+      <div className="flex min-h-screen flex-col bg-zinc-50">
+        <TopNav
+          menuOpen={mobileMenuOpen}
+          onOpenMenu={() => setMobileMenuOpen(true)}
         />
-        <div className="min-w-0 flex-1">{children}</div>
+        <div className="flex min-w-0 flex-1 items-stretch">
+          <LifeSidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapsed={toggleSidebar}
+            mobileOpen={mobileMenuOpen}
+            onCloseMobile={() => setMobileMenuOpen(false)}
+          />
+          <div className="min-w-0 flex-1">{children}</div>
+        </div>
       </div>
-    </div>
+    </PinnedNavProvider>
   );
 }

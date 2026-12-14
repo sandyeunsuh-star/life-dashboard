@@ -17,6 +17,7 @@ import {
 } from "@/lib/weekly/constants";
 import {
   normalizeRecurringTemplateDay,
+  parseRecurringTemplatePasteLine,
   serializeRecurringTemplateForStorage,
 } from "@/lib/weekly/plan-helpers";
 
@@ -46,12 +47,23 @@ function templateToDraft(template: RecurringTemplate): Draft {
   return draft;
 }
 
-function emptyTask(categories: TidyCategory[]): RecurringTemplateTask {
+function emptyTask(): RecurringTemplateTask {
   return {
     title: "",
-    categoryId: categories[0]?.id ?? null,
+    categoryId: null,
     points: 0,
   };
+}
+
+function applyTitlePointsFromText(
+  title: string,
+  currentPoints: number,
+): { title: string; points: number } {
+  const parsed = parseRecurringTemplatePasteLine(title);
+  if (parsed.points > 0) {
+    return { title: parsed.title, points: parsed.points };
+  }
+  return { title, points: currentPoints };
 }
 
 export function TemplateModal({
@@ -116,7 +128,7 @@ export function TemplateModal({
   function addTask(day: DayKey) {
     setDraft((current) => ({
       ...current,
-      [day]: [...current[day], emptyTask(categories)],
+      [day]: [...current[day], emptyTask()],
     }));
   }
 
@@ -130,11 +142,14 @@ export function TemplateModal({
       ...current,
       [day]: [
         ...current[day],
-        ...lines.map((line) => ({
-          title: line,
-          categoryId: categories[0]?.id ?? null,
-          points: 0,
-        })),
+        ...lines.map((line) => {
+          const parsed = parseRecurringTemplatePasteLine(line);
+          return {
+            title: parsed.title,
+            categoryId: null,
+            points: parsed.points,
+          };
+        }),
       ],
     }));
   }
@@ -174,50 +189,66 @@ export function TemplateModal({
                     key={`${day}-${index}`}
                     className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-zinc-100 bg-zinc-50/50 px-1.5 py-1 sm:flex-nowrap"
                   >
-                    {task.categoryId ? (
-                      <WeeklyTaskCategoryPopover
-                        categories={categories}
-                        value={task.categoryId}
-                        onChange={(categoryId) =>
-                          updateTask(day, index, { categoryId })
-                        }
-                      />
-                    ) : categories[0] ? (
-                      <WeeklyTaskCategoryPopover
-                        categories={categories}
-                        value={categories[0].id}
-                        onChange={(categoryId) =>
-                          updateTask(day, index, { categoryId })
-                        }
-                      />
-                    ) : null}
+                    <WeeklyTaskCategoryPopover
+                      categories={categories}
+                      value={task.categoryId}
+                      onChange={(categoryId) =>
+                        updateTask(day, index, { categoryId })
+                      }
+                    />
                     <input
                       type="text"
                       value={task.title}
                       onChange={(event) =>
                         updateTask(day, index, { title: event.target.value })
                       }
+                      onBlur={(event) => {
+                        const next = applyTitlePointsFromText(
+                          event.target.value,
+                          task.points,
+                        );
+                        if (
+                          next.title !== task.title ||
+                          next.points !== task.points
+                        ) {
+                          updateTask(day, index, next);
+                        }
+                      }}
                       onPaste={(event) => {
                         const pasted = event.clipboardData.getData("text");
-                        if (!pasted.includes("\n")) return;
+                        if (pasted.includes("\n")) {
+                          event.preventDefault();
+                          pasteLines(day, pasted);
+                          return;
+                        }
+                        const trimmed = pasted.trim();
+                        if (!trimmed) return;
+                        const parsed = parseRecurringTemplatePasteLine(trimmed);
+                        if (parsed.points <= 0) return;
                         event.preventDefault();
-                        pasteLines(day, pasted);
+                        updateTask(day, index, {
+                          title: parsed.title,
+                          points: parsed.points,
+                        });
                       }}
                       placeholder="Task title"
                       className="min-w-0 flex-1 border-0 bg-transparent py-1 text-sm text-zinc-900 outline-none"
                     />
-                    <WeeklyTaskPointsPicker
-                      value={task.points}
-                      onChange={(points) => updateTask(day, index, { points })}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeTask(day, index)}
-                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-white hover:text-rose-700"
-                      aria-label="Remove template task"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden />
-                    </button>
+                    <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                      <WeeklyTaskPointsPicker
+                        alwaysVisible
+                        value={task.points}
+                        onChange={(points) => updateTask(day, index, { points })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeTask(day, index)}
+                        className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-zinc-400 hover:bg-white hover:text-rose-700"
+                        aria-label="Remove template task"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

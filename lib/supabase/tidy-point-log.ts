@@ -28,6 +28,8 @@ export type InsertTidyPointLogInput = {
   apothecary_ritual_date?: string | null;
   kitchen_pantry_item_id?: string | null;
   kitchen_recipe_id?: string | null;
+  ledger_payoff_payment_id?: string | null;
+  ledger_payoff_milestone_id?: string | null;
   persist_reason?: boolean;
   note?: string | null;
   reason?: string | null;
@@ -77,6 +79,12 @@ export function tidyPointLogPayload(input: InsertTidyPointLogInput) {
   }
   if (input.kitchen_recipe_id) {
     row.kitchen_recipe_id = input.kitchen_recipe_id;
+  }
+  if (input.ledger_payoff_payment_id) {
+    row.ledger_payoff_payment_id = input.ledger_payoff_payment_id;
+  }
+  if (input.ledger_payoff_milestone_id) {
+    row.ledger_payoff_milestone_id = input.ledger_payoff_milestone_id;
   }
   if (input.persist_reason) {
     row.reason = input.reason?.trim() || null;

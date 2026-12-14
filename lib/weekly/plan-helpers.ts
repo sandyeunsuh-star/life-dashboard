@@ -12,6 +12,36 @@ import {
   type WeeklyTask,
 } from "./constants";
 
+/** Parse one quick-paste line (`Gym: +20`, `Running 15 pts`, or plain title). */
+export function parseRecurringTemplatePasteLine(line: string): {
+  title: string;
+  points: number;
+} {
+  const trimmed = line.trim();
+  if (!trimmed) return { title: "", points: 0 };
+
+  const plusSuffix = trimmed.match(/^(.*?)\s+\+\s*(\d+)\s*$/);
+  if (plusSuffix) {
+    const rawTitle = plusSuffix[1].trimEnd();
+    const hadColon = /:\s*$/.test(rawTitle);
+    const stem = rawTitle.replace(/:\s*$/, "").trim();
+    const title =
+      (hadColon && stem ? `${stem}:` : stem || rawTitle.trim()) || trimmed;
+    const points = Math.max(0, Math.floor(Number(plusSuffix[2]) || 0));
+    return { title, points };
+  }
+
+  const ptsWord = trimmed.match(/^(.*?)\s+(\d+)\s*pts?\s*$/i);
+  if (ptsWord) {
+    const rawTitle = ptsWord[1].trimEnd();
+    const title = rawTitle || trimmed;
+    const points = Math.max(0, Math.floor(Number(ptsWord[2]) || 0));
+    return { title, points };
+  }
+
+  return { title: trimmed, points: 0 };
+}
+
 export function normalizeRecurringTemplateTask(
   entry: RecurringTemplateEntry,
 ): RecurringTemplateTask {

@@ -67,27 +67,6 @@ type WeeklyDashboardProps = {
   showCurrentsNudge?: boolean;
 };
 
-function addWeeklyCategoryDefaults(
-  days: WeeklyDays,
-  categories: TidyCategory[],
-  tidyTasks: TidyTask[],
-): WeeklyDays {
-  const defaultCategoryId = categories[0]?.id;
-  const tidyTasksById = new Map(tidyTasks.map((task) => [task.id, task]));
-  const next = { ...days };
-  for (const day of DAY_KEYS) {
-    next[day] = (days[day] ?? []).map((task) => {
-      if (task.category_id) return task;
-      const linkedCategoryId = task.tidy_task_id
-        ? tidyTasksById.get(task.tidy_task_id)?.category_id
-        : null;
-      const categoryId = linkedCategoryId ?? defaultCategoryId;
-      return categoryId ? { ...task, category_id: categoryId } : task;
-    });
-  }
-  return next;
-}
-
 export function WeeklyDashboard({
   initialPlan,
   weekStarts,
@@ -104,9 +83,7 @@ export function WeeklyDashboard({
   const supabase = createBrowserClientInstance();
 
   const [plan, setPlan] = useState(initialPlan);
-  const [days, setDays] = useState<WeeklyDays>(() =>
-    addWeeklyCategoryDefaults(initialPlan.days, initialCategories, initialTidyTasks),
-  );
+  const [days, setDays] = useState<WeeklyDays>(() => initialPlan.days);
   const [quickCopy, setQuickCopy] = useState<QuickCopySettings>(
     settings.quick_copy,
   );
@@ -142,7 +119,7 @@ export function WeeklyDashboard({
 
   useEffect(() => {
     setPlan(initialPlan);
-    setDays(addWeeklyCategoryDefaults(initialPlan.days, initialCategories, initialTidyTasks));
+    setDays(initialPlan.days);
 
     const now = new Date();
     const todayKey = toDateString(now);
@@ -217,7 +194,25 @@ export function WeeklyDashboard({
   }, []);
 
   const handleWeeklyCategoryChange = useCallback(
-    async (task: WeeklyTask, categoryId: string, selectedCategory?: TidyCategory) => {
+    async (task: WeeklyTask, categoryId: string | null, selectedCategory?: TidyCategory) => {
+      if (!categoryId) {
+        const nextDays = { ...daysRef.current };
+        for (const day of DAY_KEYS) {
+          nextDays[day] = (nextDays[day] ?? []).map((entry) =>
+            entry.id === task.id
+              ? {
+                  ...entry,
+                  category_id: null,
+                  icon_key: undefined,
+                  color_token: undefined,
+                }
+              : entry,
+          );
+        }
+        persistDays(nextDays);
+        showTidyToast(`Cleared category for “${task.text}”`);
+        return;
+      }
       const category = selectedCategory ?? categories.find((entry) => entry.id === categoryId);
       if (!category) {
         showTidyToast("Choose a valid icon category.");

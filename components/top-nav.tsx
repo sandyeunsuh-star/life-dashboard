@@ -5,6 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SignOutButton } from "@/app/sign-out-button";
+import {
+  PinnedNavPicker,
+  TopNavPinnedLinks,
+} from "@/components/pinned-nav-picker";
+import { TIDY_GUILD_DISPLAY_NAME } from "@/lib/navigation/display-labels";
 
 function navLinkClass(active: boolean) {
   return [
@@ -30,7 +35,7 @@ export function TopNav({
     pathname === "/tidy-guild" || pathname.startsWith("/tidy-guild/");
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white">
+    <header className="sticky top-0 z-50 border-b border-zinc-200 bg-white">
       <div className="flex h-14 w-full items-center justify-between gap-2 px-3 md:h-16 md:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <button
@@ -50,18 +55,25 @@ export function TopNav({
             LIFE
           </Link>
           <nav
-            className="flex min-w-0 items-center gap-0.5 md:flex-1 md:gap-1"
+            className="flex min-w-0 flex-1 items-center gap-0.5 md:gap-1"
             aria-label="Daily navigation"
           >
-            <Link href="/" className={navLinkClass(homeActive)}>
-              Home
-            </Link>
-            <Link href="/weekly" className={navLinkClass(weeklyActive)}>
-              Weekly
-            </Link>
-            <Link href="/tidy-guild" className={navLinkClass(tidyActive)}>
-              Tidy Guild
-            </Link>
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:gap-1">
+              <Link href="/" className={navLinkClass(homeActive)}>
+                Home
+              </Link>
+              <Link href="/weekly" className={navLinkClass(weeklyActive)}>
+                Weekly
+              </Link>
+              <Link href="/tidy-guild" className={navLinkClass(tidyActive)}>
+                {TIDY_GUILD_DISPLAY_NAME}
+              </Link>
+              <TopNavPinnedLinks
+                pathname={pathname}
+                navLinkClass={navLinkClass}
+              />
+            </div>
+            <PinnedNavPicker />
           </nav>
         </div>
         <div className="hidden shrink-0 items-center gap-2 md:inline-flex">

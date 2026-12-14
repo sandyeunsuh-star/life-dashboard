@@ -6,5 +6,6 @@ export type UserSettingsRow = {
   recurring_template: RecurringTemplate;
   home_banner_url: string | null;
   home_banner_color: string;
+  pinned_nav_hrefs: string[];
   updated_at: string;
 };

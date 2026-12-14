@@ -1,96 +1,78 @@
 "use client";
 
-import {
-  BookOpen,
-  CalendarDays,
-  CheckCircle2,
-  ChefHat,
-  FlaskConical,
-  Heart,
-  Home,
-  Images,
-  LockKeyhole,
-  Map,
-  Music2,
-  Package,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Palette,
-  Scissors,
-  Snowflake,
-  Sprout,
-  Target,
-  Tv,
-  Waves,
-  Wrench,
-  X,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Pin, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SignOutButton } from "@/app/sign-out-button";
+import {
+  SIDEBAR_GROUPS,
+  isActiveRoute,
+  isPinnableHref,
+  type SidebarItem,
+} from "@/lib/navigation/sidebar-nav";
+import { usePinnedNav } from "@/lib/navigation/use-pinned-nav";
 
-type SidebarItem = {
-  label: string;
-  href: string;
-  icon: LucideIcon;
-  matches?: string[];
-};
+function SidebarNavLink({
+  item,
+  active,
+  collapsed,
+  onClose,
+  pinned,
+  onTogglePin,
+}: {
+  item: SidebarItem;
+  active: boolean;
+  collapsed: boolean;
+  onClose?: () => void;
+  pinned: boolean;
+  onTogglePin: () => void;
+}) {
+  const Icon = item.icon;
+  const pinnable = isPinnableHref(item.href);
 
-const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
-  {
-    label: "Daily Rhythm",
-    items: [
-      { label: "Home", href: "/", icon: Home },
-      { label: "Weekly", href: "/weekly", icon: CalendarDays },
-      { label: "Tidy Guild", href: "/tidy-guild", icon: CheckCircle2 },
-    ],
-  },
-  {
-    label: "Sanctuary & Systems",
-    items: [
-      { label: "Home Lab", href: "/home-lab", icon: FlaskConical },
-      { label: "Kitchen", href: "/kitchen", icon: ChefHat },
-      { label: "The Vault", href: "/vault", icon: LockKeyhole },
-      { label: "Apothecary", href: "/apothecary", icon: Sprout },
-      { label: "Maintenance", href: "/maintenance", icon: Wrench },
-      { label: "Inventory", href: "/inventory", icon: Package },
-    ],
-  },
-  {
-    label: "Creative & Media",
-    items: [
-      {
-        label: "Creative Room",
-        href: "/creative-room",
-        icon: Palette,
-        matches: ["/designer", "/collections"],
-      },
-      { label: "Inspo Gallery", href: "/inspo-gallery", icon: Images },
-      { label: "WIP Bench", href: "/wip-bench", icon: Scissors },
-      { label: "Reading Library", href: "/library", icon: BookOpen },
-      { label: "Watch List", href: "/watch-list", icon: Tv },
-      { label: "Music Lounge", href: "/music-lounge", icon: Music2 },
-    ],
-  },
-  {
-    label: "Journal & Moments",
-    items: [
-      { label: "Currents", href: "/currents", icon: Waves },
-      { label: "Gratitude", href: "/gratitude", icon: Heart },
-      { label: "Goals", href: "/goals", icon: Target },
-      { label: "Adventures", href: "/adventures", icon: Map },
-      { label: "December Magic", href: "/december-magic", icon: Snowflake },
-    ],
-  },
-];
-
-function isActiveRoute(pathname: string, item: SidebarItem) {
-  return [item.href, ...(item.matches ?? [])].some(
-    (route) =>
-      pathname === route ||
-      (route !== "/" && pathname.startsWith(`${route}/`)),
+  return (
+    <div className="group relative mx-1.5 overflow-visible">
+      <Link
+        href={item.href}
+        onClick={onClose}
+        title={collapsed ? item.label : undefined}
+        aria-label={collapsed ? item.label : undefined}
+        aria-current={active ? "page" : undefined}
+        className={[
+          "relative flex h-10 items-center rounded-lg text-sm transition",
+          collapsed ? "justify-center px-0" : "gap-3 pr-9 pl-2.5",
+          active
+            ? "bg-zinc-900 font-medium text-white"
+            : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900",
+        ].join(" ")}
+      >
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
+        {!collapsed ? <span className="truncate">{item.label}</span> : null}
+      </Link>
+      {pinnable && !collapsed ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onTogglePin();
+          }}
+          className={`pointer-events-auto absolute right-1 top-1/2 z-20 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md transition ${
+            pinned
+              ? "text-amber-500 opacity-100"
+              : "text-zinc-400 opacity-0 hover:bg-zinc-200/80 hover:text-zinc-700 group-hover:opacity-100 focus-visible:opacity-100"
+          }`}
+          aria-label={pinned ? `Unpin ${item.label}` : `Pin ${item.label} to top bar`}
+          title={pinned ? "Unpin from top bar" : "Pin to top bar"}
+        >
+          <Pin
+            className={`size-3.5 ${pinned ? "fill-amber-400" : ""}`}
+            aria-hidden
+          />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -106,6 +88,7 @@ function SidebarContents({
   mobile?: boolean;
 }) {
   const pathname = usePathname() ?? "/";
+  const { isPinned, togglePin } = usePinnedNav();
 
   return (
     <>
@@ -158,30 +141,16 @@ function SidebarContents({
             <ul className="space-y-0.5">
               {group.items.map((item) => {
                 const active = isActiveRoute(pathname, item);
-                const Icon = item.icon;
                 return (
                   <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onClose}
-                      title={collapsed ? item.label : undefined}
-                      aria-label={collapsed ? item.label : undefined}
-                      aria-current={active ? "page" : undefined}
-                      className={[
-                        "mx-1.5 flex h-10 items-center rounded-lg text-sm transition",
-                        collapsed
-                          ? "justify-center px-0"
-                          : "gap-3 px-2.5",
-                        active
-                          ? "bg-zinc-900 font-medium text-white"
-                          : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900",
-                      ].join(" ")}
-                    >
-                      <Icon className="size-4 shrink-0" aria-hidden="true" />
-                      {!collapsed ? (
-                        <span className="truncate">{item.label}</span>
-                      ) : null}
-                    </Link>
+                    <SidebarNavLink
+                      item={item}
+                      active={active}
+                      collapsed={collapsed}
+                      onClose={onClose}
+                      pinned={isPinned(item.href)}
+                      onTogglePin={() => togglePin(item.href)}
+                    />
                   </li>
                 );
               })}

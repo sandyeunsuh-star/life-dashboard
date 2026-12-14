@@ -17,6 +17,11 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import {
+  LedgerViewSwitcher,
+  type LedgerView,
+} from "@/components/ledger/ledger-view-switcher";
+import { PayoffWorkspace } from "@/components/ledger/payoff-workspace";
 import { MoneyJarTabs } from "@/components/money-jar-tabs";
 import { formatSupabaseError } from "@/lib/supabase/errors";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
@@ -42,6 +47,7 @@ import type {
   LedgerSnapshot,
   LedgerWin,
 } from "@/lib/supabase/types/ledger";
+import type { LedgerPayoffSnapshot } from "@/lib/supabase/types/ledger-payoff";
 import { revalidateAfterTidyPoints } from "@/lib/tidy/revalidate-after-points";
 
 const DEFAULT_REMINDER =
@@ -69,6 +75,7 @@ const MONTH_NAMES = [
 
 type Props = {
   initial: LedgerSnapshot;
+  initialPayoff: LedgerPayoffSnapshot;
   initialMonth: string;
 };
 
@@ -413,7 +420,7 @@ function AddNameForm({
   );
 }
 
-export function LedgerDashboard({ initial, initialMonth }: Props) {
+export function LedgerDashboard({ initial, initialPayoff, initialMonth }: Props) {
   const supabase = useMemo(() => createBrowserClientInstance(), []);
   const [groups, setGroups] = useState(initial.groups);
   const [items, setItems] = useState(initial.items);
@@ -438,6 +445,7 @@ export function LedgerDashboard({ initial, initialMonth }: Props) {
   );
   const months = useMemo(() => monthWindow(selectedMonth), [selectedMonth]);
   const softNumbers = anchor?.soft_numbers_mode ?? false;
+  const [ledgerView, setLedgerView] = useState<LedgerView>("monthly");
 
   function report(error: unknown) {
     setErrorMessage(
@@ -673,8 +681,16 @@ export function LedgerDashboard({ initial, initialMonth }: Props) {
           A calm monthly view of your YNAB categories. Trends are information,
           not a measure of how you are doing.
         </p>
+        <div className="mt-5">
+          <LedgerViewSwitcher value={ledgerView} onChange={setLedgerView} />
+        </div>
       </header>
 
+      {ledgerView === "payoff" ? (
+        <PayoffWorkspace initial={initialPayoff} ledgerItems={items} />
+      ) : null}
+
+      {ledgerView === "monthly" ? (
       <div className="space-y-5">
         <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -996,6 +1012,7 @@ export function LedgerDashboard({ initial, initialMonth }: Props) {
           )}
         </section>
       </div>
+      ) : null}
     </main>
   );
 }
