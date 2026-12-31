@@ -22,6 +22,7 @@ import {
   Waves,
   Wrench,
   BookHeart,
+  MessagesSquare,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -86,6 +87,7 @@ export const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
       { label: "December Magic", href: "/december-magic", icon: Snowflake },
       { label: "Highlights", href: "/highlights", icon: Sparkles },
       { label: "Good Things", href: "/good-things", icon: Star },
+      { label: "Feed", href: "/feed", icon: MessagesSquare },
       { label: "Memories", href: "/memories", icon: BookHeart },
     ],
   },

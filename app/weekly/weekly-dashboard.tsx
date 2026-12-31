@@ -50,6 +50,7 @@ import { VaultTemperatureWidget } from "./vault-temperature-widget";
 import { TidyGuildProgressStrip } from "./tidy-guild-progress-strip";
 import { CurrentsWhisperNudge } from "./currents-whisper-nudge";
 import { GratitudeMiniWidget } from "./gratitude-mini-widget";
+import { QuickFeedPostWidget } from "./quick-feed-post-widget";
 import { TemplateModal } from "./template-modal";
 import type { TidyCategory } from "@/lib/supabase/types/tidy-category";
 import { syncTidyPointLogCategory, syncTidyTaskCategory } from "@/lib/supabase/queries/tidy-categories";
@@ -503,7 +504,10 @@ export function WeeklyDashboard({
         />
       </div>
 
-      <GratitudeMiniWidget />
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <GratitudeMiniWidget />
+        <QuickFeedPostWidget />
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         {DAY_KEYS.map((day) => (
