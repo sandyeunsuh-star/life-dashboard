@@ -147,7 +147,8 @@ export function HabitIncubator({
             Habit Incubator
           </h2>
           <p className="mt-0.5 text-sm text-zinc-600">
-            Tap circles to check in — one grace gap won&apos;t break your streak.
+            Check in from the punch card or tap any past day to backfill.
+            One grace gap won&apos;t break your streak.
           </p>
         </div>
         <button

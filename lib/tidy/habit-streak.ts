@@ -94,3 +94,24 @@ export function normalizeCheckInDates(raw: unknown): string[] {
   }
   return uniqueSortedDates(out);
 }
+
+/** Unchecked local calendar days in `(today − windowDays, today)`. */
+export function missedCheckInDatesInWindow(
+  checkInDates: string[],
+  todayYmd: string,
+  windowDays = 30,
+): string[] {
+  const checked = new Set(normalizeCheckInDates(checkInDates));
+  const today = parseDateString(todayYmd);
+  const out: string[] = [];
+  for (let offset = windowDays; offset >= 1; offset--) {
+    const ymd = toDateString(addDays(today, -offset));
+    if (!checked.has(ymd)) out.push(ymd);
+  }
+  return out;
+}
+
+export function formatHabitDateChip(ymd: string): string {
+  const d = parseDateString(ymd);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}

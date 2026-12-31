@@ -1,25 +1,61 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { logSupabaseError } from "../errors";
+import { formatSupabaseError, logSupabaseError } from "../errors";
+import { resolveManualFiles } from "../manual-files";
+import { removeManualPdfs } from "../storage/manuals";
+import type { Manual, ManualFile, UpsertManualInput } from "../types/manuals";
 import { requireAuthUser } from "../require-auth-user";
-import { removeManualPdf } from "../storage/manuals";
-import type { Manual, UpsertManualInput } from "../types/manuals";
 
-const MANUAL_SELECT =
+const MANUAL_SELECT_BASE =
   "id, user_id, title, brand, model_number, category, room, purchase_date, warranty_notes, notes, pdf_url, pdf_path, file_size_bytes, created_at, updated_at";
+
+const MANUAL_SELECT_WITH_FILES = `${MANUAL_SELECT_BASE}, manual_files`;
+
+function normalizeManual(row: Manual, manualFiles?: ManualFile[]): Manual {
+  const files =
+    manualFiles ??
+    (Array.isArray(row.manual_files) ? row.manual_files : []);
+  return {
+    ...row,
+    manual_files: files,
+  };
+}
+
+function missingManualFilesColumn(error: unknown): boolean {
+  const text = formatSupabaseError(error).toLowerCase();
+  return text.includes("manual_files");
+}
+
+const MIGRATION_HINT =
+  "Run supabase/manuals-multi-pdf.sql in the Supabase SQL Editor, then wait a few seconds for the API schema cache to refresh.";
 
 export async function fetchManuals(supabase: SupabaseClient) {
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) return { data: [] as Manual[], error: authError };
 
-  const result = await supabase
+  let result = await supabase
     .from("manuals")
-    .select(MANUAL_SELECT)
+    .select(MANUAL_SELECT_WITH_FILES)
     .eq("user_id", user.id)
     .order("updated_at", { ascending: false })
     .returns<Manual[]>();
 
+  if (result.error && missingManualFilesColumn(result.error)) {
+    result = await supabase
+      .from("manuals")
+      .select(MANUAL_SELECT_BASE)
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .returns<Manual[]>();
+  }
+
   if (result.error) logSupabaseError("fetchManuals", result.error);
+  if (result.data) {
+    return {
+      ...result,
+      data: result.data.map((row) => normalizeManual(row as Manual, [])),
+    };
+  }
   return result;
 }
 
@@ -39,7 +75,7 @@ export async function upsertManual(
   }
 
   const now = new Date().toISOString();
-  const payload = {
+  const basePayload = {
     user_id: user.id,
     title,
     brand: input.brand.trim() || null,
@@ -55,23 +91,59 @@ export async function upsertManual(
     updated_at: now,
   };
 
-  const result = input.id
-    ? await supabase
+  async function runUpsert(
+    payload: Record<string, unknown>,
+    select: string,
+  ) {
+    if (input.id) {
+      return supabase
         .from("manuals")
         .update(payload)
         .eq("id", input.id)
-        .eq("user_id", user.id)
-        .select(MANUAL_SELECT)
-        .single()
-        .returns<Manual>()
-    : await supabase
-        .from("manuals")
-        .insert(payload)
-        .select(MANUAL_SELECT)
+        .eq("user_id", user!.id)
+        .select(select)
         .single()
         .returns<Manual>();
+    }
+    return supabase
+      .from("manuals")
+      .insert(payload)
+      .select(select)
+      .single()
+      .returns<Manual>();
+  }
+
+  let payload: Record<string, unknown> = {
+    ...basePayload,
+    manual_files: input.manual_files,
+  };
+  let select = MANUAL_SELECT_WITH_FILES;
+  let result = await runUpsert(payload, select);
+
+  if (result.error && missingManualFilesColumn(result.error)) {
+    if (input.manual_files.length > 1) {
+      const err = {
+        message: `This manual has ${input.manual_files.length} PDFs, but the database is missing the manual_files column. ${MIGRATION_HINT}`,
+        code: "schema_migration_required",
+      };
+      logSupabaseError("upsertManual", err);
+      return { data: null, error: err };
+    }
+    payload = { ...basePayload };
+    select = MANUAL_SELECT_BASE;
+    result = await runUpsert(payload, select);
+    if (!result.error && result.data) {
+      result = {
+        ...result,
+        data: normalizeManual(result.data, input.manual_files),
+      };
+    }
+  }
 
   if (result.error) logSupabaseError("upsertManual", result.error);
+  if (result.data && select === MANUAL_SELECT_WITH_FILES) {
+    return { ...result, data: normalizeManual(result.data) };
+  }
   return result;
 }
 
@@ -92,7 +164,8 @@ export async function deleteManual(
     return { deleted: false, error: result.error };
   }
 
-  const storageResult = await removeManualPdf(supabase, manual.pdf_path);
+  const paths = resolveManualFiles(manual).map((f) => f.path);
+  const storageResult = await removeManualPdfs(supabase, paths);
   if (storageResult.error) {
     logSupabaseError("deleteManual PDF", storageResult.error);
     return { deleted: true, error: storageResult.error };

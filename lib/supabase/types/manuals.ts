@@ -8,6 +8,13 @@ export const MANUAL_CATEGORIES = [
 
 export type ManualCategory = (typeof MANUAL_CATEGORIES)[number];
 
+export type ManualFile = {
+  path: string;
+  url: string;
+  name: string;
+  size: number;
+};
+
 export type Manual = {
   id: string;
   user_id: string;
@@ -22,6 +29,7 @@ export type Manual = {
   pdf_url: string;
   pdf_path: string;
   file_size_bytes: number;
+  manual_files: ManualFile[];
   created_at: string;
   updated_at: string;
 };
@@ -39,4 +47,5 @@ export type UpsertManualInput = {
   pdf_url: string;
   pdf_path: string;
   file_size_bytes: number;
+  manual_files: ManualFile[];
 };

@@ -1,11 +1,44 @@
 export type DecemberMagicTraditionRow = {
   id: string;
   user_id: string;
+  year: number;
   idea: string;
   details: string | null;
   is_done: boolean;
   created_at: string;
   updated_at: string;
+};
+
+export type DecemberMagicRepeatTraditionTag = "keep" | "new";
+
+export type DecemberMagicRepeatTradition = {
+  id: string;
+  label: string;
+  tag: DecemberMagicRepeatTraditionTag | null;
+};
+
+export type DecemberMagicReflectionRow = {
+  id: string;
+  user_id: string;
+  year: number;
+  repeat_traditions: DecemberMagicRepeatTradition[];
+  favorite_bake_drink: string | null;
+  favorite_scent: string | null;
+  favorite_watch: string | null;
+  coziest_moment: string | null;
+  closing_note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UpsertDecemberMagicReflectionInput = {
+  year: number;
+  repeat_traditions: DecemberMagicRepeatTradition[];
+  favorite_bake_drink: string | null;
+  favorite_scent: string | null;
+  favorite_watch: string | null;
+  coziest_moment: string | null;
+  closing_note: string | null;
 };
 
 export type DecemberMagicMovieRow = {

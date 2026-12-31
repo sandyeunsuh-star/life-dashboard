@@ -220,6 +220,7 @@ const KIND_SOURCE: Partial<Record<TidyPointLogKind, string>> = {
   habit_checkin: "Habit",
   habit_graduation: "Habit grad",
   home_lab: "Home Lab",
+  apothecary: "Apothecary",
 };
 
 export async function fetchTidyPointHistoryByDay(

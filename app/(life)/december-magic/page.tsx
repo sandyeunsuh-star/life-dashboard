@@ -38,6 +38,7 @@ export default async function DecemberMagicPage() {
       initialSelectedDay={selectedDay}
       initialTraditions={result.data?.traditions ?? []}
       initialEntries={result.data?.entries ?? []}
+      initialReflection={result.data?.reflection ?? null}
       initialMovies={moviesResult.data ?? []}
     />
   );

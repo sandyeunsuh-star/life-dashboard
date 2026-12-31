@@ -32,10 +32,7 @@ const TIME_BLOCKS = [
   { key: "evening", label: "Evening", hours: "5 PM – 8:59 PM" },
   { key: "late-night", label: "Late Night", hours: "9 PM – 4:59 AM" },
 ] as const;
-const RECAP_EARN_KINDS: readonly TidyPointLogKind[] = [
-  ...TIDY_EARN_KINDS,
-  "apothecary",
-];
+const RECAP_EARN_KINDS: readonly TidyPointLogKind[] = TIDY_EARN_KINDS;
 
 const CATEGORY_FILL: Record<TidyCategoryColor, string> = {
   sky: "#e0f2fe",

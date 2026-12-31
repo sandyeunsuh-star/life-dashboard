@@ -8,6 +8,8 @@ import {
   computeHabitStreakMeta,
   currentCalendarWeekDates,
   findGraceGapInActiveChain,
+  formatHabitDateChip,
+  missedCheckInDatesInWindow,
 } from "@/lib/tidy/habit-streak";
 import type { TidyHabitRow } from "@/lib/supabase/types/tidy-habit";
 
@@ -28,6 +30,11 @@ export function HabitPunchCard({
   const graceGapYmd = findGraceGapInActiveChain(habit.check_in_dates);
   const checkedToday = habit.check_in_dates.includes(todayYmd);
   const week = currentCalendarWeekDates(todayYmd);
+  const weekYmds = new Set(week.map((d) => d.ymd));
+  const missedOutsideWeek = missedCheckInDatesInWindow(
+    habit.check_in_dates,
+    todayYmd,
+  ).filter((ymd) => !weekYmds.has(ymd));
   const [bumpIndex, setBumpIndex] = useState<number | null>(null);
 
   const target = habit.target_days;
@@ -75,9 +82,11 @@ export function HabitPunchCard({
                 title={
                   isGraceGap
                     ? "Grace shield — 1 day gap protected"
-                    : isToday
-                      ? `Today (${ymd})`
-                      : ymd
+                    : checked
+                      ? `${ymd} — tap to undo check-in`
+                      : isToday
+                        ? `Today — tap to check in (+${HABIT_DAILY_POINTS} pts)`
+                        : `${ymd} — tap to backfill this day (+${HABIT_DAILY_POINTS} pts)`
                 }
                 onClick={() => toggleWeekDay(ymd)}
                 className="flex flex-col items-center gap-0.5 disabled:opacity-40"
@@ -108,7 +117,32 @@ export function HabitPunchCard({
             );
           })}
         </div>
+        <p className="mt-1.5 text-[10px] text-zinc-500">
+          Tap any past day in this week to backfill or undo a check-in.
+        </p>
       </div>
+
+      {missedOutsideWeek.length > 0 ? (
+        <div>
+          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+            Backdate missed day
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {missedOutsideWeek.map((ymd) => (
+              <button
+                key={ymd}
+                type="button"
+                disabled={busy}
+                title={`Backfill ${ymd} (+${HABIT_DAILY_POINTS} pts)`}
+                onClick={() => toggleWeekDay(ymd)}
+                className="rounded-full border border-zinc-300 bg-white px-2.5 py-1 text-[10px] font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-40"
+              >
+                {formatHabitDateChip(ymd)}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <div>
         <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">

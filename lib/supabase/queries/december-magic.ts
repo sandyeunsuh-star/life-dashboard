@@ -7,17 +7,59 @@ import type {
   CreateDecemberMagicMovieInput,
   DecemberMagicMovieRow,
   DecemberMagicPhoto,
+  DecemberMagicReflectionRow,
+  DecemberMagicRepeatTradition,
   DecemberMagicTraditionRow,
   UpdateDecemberMagicMovieInput,
   UpsertDecemberMagicEntryInput,
+  UpsertDecemberMagicReflectionInput,
 } from "../types/december-magic";
 
 const TRADITION_SELECT =
-  "id, user_id, idea, details, is_done, created_at, updated_at";
+  "id, user_id, year, idea, details, is_done, created_at, updated_at";
+const REFLECTION_SELECT =
+  "id, user_id, year, repeat_traditions, favorite_bake_drink, favorite_scent, favorite_watch, coziest_moment, closing_note, created_at, updated_at";
 const ENTRY_SELECT =
   "id, user_id, year, day_number, entry_date, story_headline, story_text, photos, created_at, updated_at";
 const MOVIE_SELECT =
   "id, user_id, year, title, note, poster_url, is_watched, created_at, updated_at";
+
+function normalizeRepeatTraditions(raw: unknown): DecemberMagicRepeatTradition[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object")
+    .map((row) => ({
+      id: typeof row.id === "string" ? row.id : crypto.randomUUID(),
+      label: typeof row.label === "string" ? row.label : "",
+      tag:
+        row.tag === "keep"
+          ? ("keep" as const)
+          : row.tag === "new"
+            ? ("new" as const)
+            : null,
+    }))
+    .filter((row) => row.label.trim());
+}
+
+function normalizeReflection(
+  row: Record<string, unknown>,
+): DecemberMagicReflectionRow {
+  return {
+    id: row.id as string,
+    user_id: row.user_id as string,
+    year: Number(row.year),
+    repeat_traditions: normalizeRepeatTraditions(row.repeat_traditions),
+    favorite_bake_drink:
+      typeof row.favorite_bake_drink === "string" ? row.favorite_bake_drink : null,
+    favorite_scent: typeof row.favorite_scent === "string" ? row.favorite_scent : null,
+    favorite_watch: typeof row.favorite_watch === "string" ? row.favorite_watch : null,
+    coziest_moment:
+      typeof row.coziest_moment === "string" ? row.coziest_moment : null,
+    closing_note: typeof row.closing_note === "string" ? row.closing_note : null,
+    created_at: row.created_at as string,
+    updated_at: row.updated_at as string,
+  };
+}
 
 function normalizeTradition(
   row: Record<string, unknown>,
@@ -25,6 +67,7 @@ function normalizeTradition(
   return {
     id: row.id as string,
     user_id: row.user_id as string,
+    year: Number(row.year ?? 2026),
     idea: row.idea as string,
     details: typeof row.details === "string" ? row.details : null,
     is_done: Boolean(row.is_done),
@@ -85,11 +128,12 @@ export async function fetchDecemberMagicSnapshot(
   const { user, error: authError } = await requireAuthUser(supabase);
   if (authError || !user) return { data: null, error: authError };
 
-  const [traditionsResult, entriesResult] = await Promise.all([
+  const [traditionsResult, entriesResult, reflectionResult] = await Promise.all([
     supabase
       .from("december_magic_traditions")
       .select(TRADITION_SELECT)
       .eq("user_id", user.id)
+      .eq("year", year)
       .order("created_at", { ascending: true }),
     supabase
       .from("december_magic_entries")
@@ -97,6 +141,12 @@ export async function fetchDecemberMagicSnapshot(
       .eq("user_id", user.id)
       .eq("year", year)
       .order("day_number", { ascending: true }),
+    supabase
+      .from("december_magic_reflections")
+      .select(REFLECTION_SELECT)
+      .eq("user_id", user.id)
+      .eq("year", year)
+      .maybeSingle(),
   ]);
 
   if (traditionsResult.error) {
@@ -107,6 +157,10 @@ export async function fetchDecemberMagicSnapshot(
     logSupabaseError("fetchDecemberMagicSnapshot entries", entriesResult.error);
     return { data: null, error: entriesResult.error };
   }
+  if (reflectionResult.error) {
+    logSupabaseError("fetchDecemberMagicSnapshot reflection", reflectionResult.error);
+    return { data: null, error: reflectionResult.error };
+  }
 
   return {
     data: {
@@ -116,7 +170,51 @@ export async function fetchDecemberMagicSnapshot(
       entries: (entriesResult.data ?? []).map((row) =>
         normalizeEntry(row as Record<string, unknown>),
       ),
+      reflection: reflectionResult.data
+        ? normalizeReflection(reflectionResult.data as Record<string, unknown>)
+        : null,
     },
+    error: null,
+  };
+}
+
+export async function upsertDecemberMagicReflection(
+  supabase: SupabaseClient,
+  input: UpsertDecemberMagicReflectionInput,
+) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const trimOrNull = (value: string | null) => {
+    const t = value?.trim();
+    return t || null;
+  };
+
+  const { data, error } = await supabase
+    .from("december_magic_reflections")
+    .upsert(
+      {
+        user_id: user.id,
+        year: input.year,
+        repeat_traditions: input.repeat_traditions,
+        favorite_bake_drink: trimOrNull(input.favorite_bake_drink),
+        favorite_scent: trimOrNull(input.favorite_scent),
+        favorite_watch: trimOrNull(input.favorite_watch),
+        coziest_moment: trimOrNull(input.coziest_moment),
+        closing_note: trimOrNull(input.closing_note),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,year" },
+    )
+    .select(REFLECTION_SELECT)
+    .single();
+
+  if (error) {
+    logSupabaseError("upsertDecemberMagicReflection", error);
+    return { data: null, error };
+  }
+  return {
+    data: normalizeReflection(data as Record<string, unknown>),
     error: null,
   };
 }
@@ -254,6 +352,7 @@ export async function deleteDecemberMagicMovie(
 
 export async function addDecemberMagicTradition(
   supabase: SupabaseClient,
+  year: number,
   idea: string,
   details?: string | null,
 ) {
@@ -268,6 +367,7 @@ export async function addDecemberMagicTradition(
     .from("december_magic_traditions")
     .insert({
       user_id: user.id,
+      year,
       idea: trimmedIdea,
       details: details?.trim() || null,
     })

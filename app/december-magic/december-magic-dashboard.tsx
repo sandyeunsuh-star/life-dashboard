@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 
+import { DecemberMagicClosingReflections } from "@/app/december-magic/december-magic-closing-reflections";
 import { ChristmasMoviesSidebar } from "@/app/december-magic/christmas-movies-sidebar";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
@@ -25,6 +26,8 @@ import {
   createDecemberMagicMovie,
   deleteDecemberMagicTradition,
   deleteDecemberMagicMovie,
+  fetchDecemberMagicSnapshot,
+  listDecemberMagicMovies,
   setDecemberMagicTraditionDone,
   toggleDecemberMagicMovieWatched,
   updateDecemberMagicMovie,
@@ -39,6 +42,7 @@ import type {
   DecemberMagicEntryRow,
   DecemberMagicMovieRow,
   DecemberMagicPhoto,
+  DecemberMagicReflectionRow,
   DecemberMagicTraditionRow,
 } from "@/lib/supabase/types/december-magic";
 import { requireAuthUser } from "@/lib/supabase/require-auth-user";
@@ -140,20 +144,26 @@ function PhotoFrame({
 }
 
 export function DecemberMagicDashboard({
-  year,
+  year: initialYear,
   initialSelectedDay,
   initialTraditions,
   initialEntries,
   initialMovies,
+  initialReflection,
 }: {
   year: number;
   initialSelectedDay: number;
   initialTraditions: DecemberMagicTraditionRow[];
   initialEntries: DecemberMagicEntryRow[];
   initialMovies: DecemberMagicMovieRow[];
+  initialReflection: DecemberMagicReflectionRow | null;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlsRef = useRef<string[]>([]);
+  const [year, setYear] = useState(initialYear);
+  const [reflection, setReflection] = useState(initialReflection);
+  const [switchingYear, setSwitchingYear] = useState(false);
+  const yearOptions = [initialYear, initialYear + 1];
   const [traditions, setTraditions] = useState(initialTraditions);
   const [entries, setEntries] = useState(initialEntries);
   const [movies, setMovies] = useState(initialMovies);
@@ -196,6 +206,39 @@ export function DecemberMagicDashboard({
   const showFeedback = useCallback((message: string, error = false) => {
     setFeedback({ message, error });
   }, []);
+
+  async function switchYear(nextYear: number) {
+    if (nextYear === year || switchingYear) return;
+    setSwitchingYear(true);
+    const supabase = createBrowserClientInstance();
+    const [snapResult, moviesResult] = await Promise.all([
+      fetchDecemberMagicSnapshot(supabase, nextYear),
+      listDecemberMagicMovies(supabase, nextYear),
+    ]);
+    setSwitchingYear(false);
+    if (snapResult.error || moviesResult.error) {
+      showFeedback(
+        formatSupabaseError(snapResult.error ?? moviesResult.error ?? "Could not load year."),
+        true,
+      );
+      return;
+    }
+    setYear(nextYear);
+    setTraditions(snapResult.data?.traditions ?? []);
+    setEntries(snapResult.data?.entries ?? []);
+    setReflection(snapResult.data?.reflection ?? null);
+    setMovies(moviesResult.data ?? []);
+    const firstEntry = snapResult.data?.entries.find(
+      (entry) => entry.day_number === (nextYear === initialYear ? initialSelectedDay : 1),
+    );
+    const day = nextYear === initialYear ? initialSelectedDay : 1;
+    setSelectedDay(day);
+    setDraft({
+      headline: firstEntry?.story_headline ?? "",
+      story: firstEntry?.story_text ?? "",
+      photos: photoDraftsFromEntry(firstEntry),
+    });
+  }
 
   function editTradition(tradition: DecemberMagicTraditionRow) {
     setEditingTradition({
@@ -432,6 +475,7 @@ export function DecemberMagicDashboard({
     if (!idea) return;
     const result = await addDecemberMagicTradition(
       createBrowserClientInstance(),
+      year,
       idea,
       traditionDetailsDraft,
     );
@@ -651,6 +695,23 @@ export function DecemberMagicDashboard({
         <p className="mt-2 max-w-xl text-sm leading-relaxed text-stone-600">
           Make room for the small things you want to remember.
         </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {yearOptions.map((option) => (
+            <button
+              key={option}
+              type="button"
+              disabled={switchingYear}
+              onClick={() => void switchYear(option)}
+              className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${
+                year === option
+                  ? "border-stone-900 bg-stone-900 text-white"
+                  : "border-stone-200 bg-white text-stone-700 hover:bg-stone-50"
+              }`}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
       </header>
 
       <section aria-labelledby="traditions-heading">
@@ -1212,6 +1273,13 @@ export function DecemberMagicDashboard({
           onDeleteMovie={removeMovie}
         />
       </div>
+
+      <DecemberMagicClosingReflections
+        key={year}
+        year={year}
+        initial={reflection}
+        onFeedback={showFeedback}
+      />
 
       {feedback ? (
         <div

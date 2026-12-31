@@ -2,7 +2,6 @@
 
 import {
   Copy,
-  ExternalLink,
   FileText,
   Plus,
   Search,
@@ -12,9 +11,14 @@ import {
 import { useMemo, useState } from "react";
 
 import { ManualModal } from "@/app/maintenance/manual-modal";
+import { ManualPdfActions } from "@/app/maintenance/manual-pdf-actions";
+import {
+  resolveManualFiles,
+  totalManualFileBytes,
+} from "@/lib/supabase/manual-files";
 import { createBrowserClientInstance } from "@/lib/supabase/client";
 import { formatSupabaseError } from "@/lib/supabase/errors";
-import { deleteManual } from "@/lib/supabase/queries/manuals";
+import { deleteManual, fetchManuals } from "@/lib/supabase/queries/manuals";
 import {
   MANUAL_CATEGORIES,
   type Manual,
@@ -78,13 +82,24 @@ export function MaintenanceDashboard({
         ? current.map((manual) => (manual.id === saved.id ? saved : manual))
         : [saved, ...current];
     });
-    if (warning) showToast(warning);
+    if (warning) {
+      showToast(warning);
+    } else {
+      showToast("Manual saved.");
+    }
+    void fetchManuals(supabase).then(({ data, error }) => {
+      if (error) {
+        showToast(`Saved, but refresh failed: ${formatSupabaseError(error)}`);
+        return;
+      }
+      if (data) setManuals(data);
+    });
   }
 
   async function removeManual(manual: Manual) {
     if (
       !window.confirm(
-        `Delete "${manual.title}" and its PDF manual? This cannot be undone.`,
+        `Delete "${manual.title}" and its PDF manual(s)? This cannot be undone.`,
       )
     ) {
       return;
@@ -183,6 +198,8 @@ export function MaintenanceDashboard({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {filteredManuals.map((manual) => {
               const modelNumber = manual.model_number;
+              const pdfFiles = resolveManualFiles(manual);
+              const totalBytes = totalManualFileBytes(manual);
               return (
                 <article
                   key={manual.id}
@@ -198,7 +215,9 @@ export function MaintenanceDashboard({
                         PDF Manual
                       </p>
                       <p className="text-[10px] text-zinc-500">
-                        {formatFileSize(manual.file_size_bytes)}
+                        {pdfFiles.length > 1
+                          ? `${pdfFiles.length} PDFs · ${formatFileSize(totalBytes)}`
+                          : formatFileSize(totalBytes)}
                       </p>
                     </div>
                   </div>
@@ -248,15 +267,7 @@ export function MaintenanceDashboard({
                 ) : null}
 
                 <div className="mt-auto flex flex-wrap gap-2 pt-4">
-                  <a
-                    href={manual.pdf_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white transition hover:bg-zinc-800"
-                  >
-                    Open PDF
-                    <ExternalLink className="size-3.5" aria-hidden="true" />
-                  </a>
+                  <ManualPdfActions files={pdfFiles} />
                   <button
                     type="button"
                     onClick={() => setModalManual(manual)}
