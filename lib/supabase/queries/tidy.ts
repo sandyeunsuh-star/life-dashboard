@@ -1,6 +1,10 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
-import type { TidyRecurrence, TidyRewardTier } from "@/lib/tidy/constants";
+import {
+  TIDY_EARN_KINDS,
+  type TidyRecurrence,
+  type TidyRewardTier,
+} from "@/lib/tidy/constants";
 import { getKstWeekBounds } from "@/lib/tidy/kst-week";
 import {
   allMicroStepsComplete,
@@ -32,18 +36,6 @@ import type {
   TidyReward,
   TidyTask,
 } from "../types/tidy";
-
-const RECENT_POINT_WIN_KINDS = [
-  "weekly_task",
-  "vault_skip",
-  "task_complete",
-  "anytime_claim",
-  "ad_hoc_win",
-  "habit_checkin",
-  "habit_graduation",
-  "home_lab",
-  "apothecary",
-] as const;
 
 const TASK_SELECT =
   "id, user_id, title, icon_key, category_id, points, recurrence, completed_at, micro_steps, bundle_tag, created_at, updated_at";
@@ -83,7 +75,7 @@ async function fetchRecentPointWinsForUser(
     )
     .eq("user_id", userId)
     .gt("points", 0)
-    .in("kind", [...RECENT_POINT_WIN_KINDS])
+    .in("kind", [...TIDY_EARN_KINDS])
     .order("created_at", { ascending: false })
     .limit(limit);
 

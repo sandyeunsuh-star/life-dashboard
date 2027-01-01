@@ -82,6 +82,7 @@ export const TIDY_EARN_KINDS: readonly TidyPointLogKind[] = [
   "habit_graduation",
   "home_lab",
   "apothecary",
+  "ledger_win",
 ];
 
 export const TIDY_BUNDLE_PRESETS = [

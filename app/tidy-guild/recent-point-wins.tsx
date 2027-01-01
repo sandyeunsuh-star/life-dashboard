@@ -21,11 +21,14 @@ const KIND_LABEL: Partial<Record<TidyPointLogKind, string>> = {
   habit_graduation: "Habit grad",
   home_lab: "Home Lab",
   apothecary: "Ritual",
+  ledger_win: "Brave Money Win",
 };
 
 function winLabel(win: TidyPointWin): string {
   if (win.reason?.trim()) {
-    return win.reason.replace(/^Weekly:\s*/i, "");
+    return win.reason
+      .replace(/^Weekly:\s*/i, "")
+      .replace(/^Money Win:\s*/i, "");
   }
   const kind = KIND_LABEL[win.kind] ?? "Earned";
   return kind;
