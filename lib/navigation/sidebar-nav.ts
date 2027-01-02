@@ -13,6 +13,7 @@ import {
   Music2,
   Package,
   Palette,
+  Pencil,
   Scissors,
   Snowflake,
   Sparkles,
@@ -91,12 +92,24 @@ export const SIDEBAR_GROUPS: { label: string; items: SidebarItem[] }[] = [
       { label: "Good Things", href: "/good-things", icon: Star },
       { label: "Feed", href: "/feed", icon: MessagesSquare },
       { label: "Memories", href: "/memories", icon: BookHeart },
+      { label: "Little Artifacts", href: "/little-artifacts", icon: Pencil },
     ],
   },
 ];
 
+const PINNABLE_SUBPAGES: SidebarItem[] = [
+  {
+    label: "Temp Blanket",
+    href: "/creative-room/temperature-blanket-2027",
+    icon: Palette,
+  },
+];
+
 export function flattenSidebarItems(): SidebarItem[] {
-  return SIDEBAR_GROUPS.flatMap((group) => group.items);
+  return [
+    ...SIDEBAR_GROUPS.flatMap((group) => group.items),
+    ...PINNABLE_SUBPAGES,
+  ];
 }
 
 /** Canonical path for sidebar / pin storage (no query, hash, or trailing slash). */

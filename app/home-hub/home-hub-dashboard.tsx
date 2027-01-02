@@ -39,6 +39,7 @@ import { weeklyTaskPoints } from "@/lib/weekly/task-points";
 import type { GratitudeMemoryPick } from "@/lib/supabase/types/gratitude";
 import type { HomeHubSnapshot, HomeHubVinyl } from "@/lib/supabase/queries/home-hub";
 import type { WeeklyDays, WeeklyTask } from "@/lib/weekly/constants";
+import { formatTemperature } from "@/lib/temperature-blanket";
 
 const cardClass =
   "rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs sm:p-5";
@@ -588,6 +589,95 @@ export function HomeHubDashboard({ initial }: { initial: HomeHubSnapshot }) {
             </button>
           </div>
         ) : null}
+
+        <section className="mb-5" aria-labelledby="creative-corner-heading">
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <h2
+              id="creative-corner-heading"
+              className="font-serif text-xl text-stone-900"
+            >
+              Today&apos;s Creative Corner
+            </h2>
+            <span className="font-mono text-[8px] tracking-[0.16em] text-stone-400 uppercase">
+              A small practice
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Link
+              href={`/little-artifacts?date=${liveToday}`}
+              className="group flex min-h-24 items-center gap-3 rounded-2xl border border-stone-200/90 bg-[#FFFCF8] p-3.5 shadow-xs transition hover:border-amber-300 hover:bg-white"
+            >
+              <span className="font-mono text-[8px] tracking-[0.12em] text-stone-500 uppercase">
+                Today&apos;s Little Artifact
+              </span>
+              {initial.todayArtifact?.entry_date === liveToday ? (
+                <span className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-stone-200 bg-[#F5F0E7] p-1">
+                    {initial.todayArtifact.image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={initial.todayArtifact.image_url}
+                        alt=""
+                        className="size-full object-contain mix-blend-multiply"
+                      />
+                    ) : (
+                      <Sparkles className="size-4 text-amber-800" aria-hidden />
+                    )}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate font-serif text-base text-stone-900">
+                      {initial.todayArtifact.title || "Today’s drawing"}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-stone-500">
+                      {initial.todayArtifact.note || "A little thing worth keeping"}
+                    </span>
+                  </span>
+                </span>
+              ) : (
+                <span className="flex min-h-14 min-w-0 flex-1 items-center justify-center rounded-lg border border-dashed border-stone-300 bg-[#FAF8F5] px-3 text-center font-serif text-sm text-stone-500 transition group-hover:border-amber-400">
+                  Draw today&apos;s artifact
+                </span>
+              )}
+            </Link>
+
+            <Link
+              href="/creative-room/temperature-blanket-2027"
+              className="group flex min-h-28 flex-col rounded-2xl border border-stone-200/90 bg-[#FFFCF8] p-3.5 shadow-xs transition hover:border-amber-300 hover:bg-white"
+            >
+              <span className="flex items-center justify-between font-mono text-[8px] tracking-[0.12em] text-stone-500 uppercase">
+                Today&apos;s Blanket Color
+                <ArrowUpRight className="size-3.5 text-stone-400 group-hover:text-amber-800" aria-hidden />
+              </span>
+              {initial.todayBlanket ? (
+                <span className="mt-2 min-w-0 flex-1">
+                  <span className="block text-[10px] text-stone-500">
+                    {readableDate(initial.todayBlanket.day.day_date)}
+                    {initial.todayBlanket.day.day_date !== liveToday ? " · latest entry" : ""}
+                  </span>
+                  <span className="mt-1 flex items-center gap-2">
+                    <span
+                      className="size-3 shrink-0 rounded-full border border-stone-300"
+                      style={{
+                        backgroundColor: initial.todayBlanket.band?.hex_color ?? "#E7E0D6",
+                      }}
+                      aria-hidden
+                    />
+                    <span className="truncate font-serif text-base text-stone-900">
+                      {initial.todayBlanket.band?.yarn_name ?? "No yarn match"}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block text-[10px] text-stone-600">
+                    {formatTemperature(initial.todayBlanket.day.temp_c, "C")}
+                  </span>
+                </span>
+              ) : (
+                <span className="flex min-h-14 min-w-0 flex-1 items-center justify-center rounded-lg border border-dashed border-stone-300 bg-[#FAF8F5] px-3 text-center font-serif text-sm text-stone-500 transition group-hover:border-amber-400">
+                  Log today&apos;s temperature
+                </span>
+              )}
+            </Link>
+          </div>
+        </section>
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,1fr)]">
           <div className="space-y-4">

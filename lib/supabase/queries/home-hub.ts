@@ -12,6 +12,11 @@ import {
 import { todayLocalDateIso } from "@/lib/tidy/backdate-dates";
 import { listDigitalPapersForCurrents } from "@/lib/supabase/queries/currents-papers";
 import { listCurrentsEntries } from "@/lib/supabase/queries/currents";
+import { getLittleArtifactForDate } from "@/lib/supabase/queries/little-artifacts";
+import {
+  listTemperatureBlanketBands,
+  listTemperatureBlanketDays,
+} from "@/lib/supabase/queries/temperature-blanket";
 import { getFeaturedWipProject } from "@/lib/supabase/queries/wip-bench";
 import { fetchLibrarySnapshot } from "@/lib/supabase/queries/library";
 import { fetchCurrentlyWatching } from "@/lib/supabase/queries/watch-list";
@@ -34,6 +39,12 @@ import type { ShipmentRow } from "@/lib/supabase/types/shipment";
 import type { TidyGoalProgress } from "@/lib/supabase/types/tidy-goals";
 import type { UserSettingsRow } from "@/lib/supabase/types/user-settings";
 import type { WeeklyPlanRow } from "@/lib/supabase/types/weekly-plan";
+import type { LittleArtifactRow } from "@/lib/supabase/types/little-artifacts";
+import type {
+  TemperatureBlanketBandRow,
+  TemperatureBlanketDayRow,
+} from "@/lib/supabase/types/temperature-blanket";
+import { matchTemperatureBlanketBand } from "@/lib/temperature-blanket";
 import type { DayKey } from "@/lib/weekly/constants";
 import {
   getMondayOfWeek,
@@ -71,8 +82,15 @@ export type HomeHubReadingBook = Pick<
 
 export type HomeHubWatchingItem = CurrentlyWatchingWatchListItem;
 
+export type HomeHubBlanketEntry = {
+  day: TemperatureBlanketDayRow;
+  band: TemperatureBlanketBandRow | null;
+};
+
 export type HomeHubSnapshot = {
   todayDate: string;
+  todayArtifact: LittleArtifactRow | null;
+  todayBlanket: HomeHubBlanketEntry | null;
   currentPeriod: string;
   settings: UserSettingsRow;
   plan: WeeklyPlanRow;
@@ -154,6 +172,9 @@ export async function fetchHomeHubSnapshot(
     featuredWipResult,
     libraryResult,
     watchingResult,
+    littleArtifactResult,
+    blanketBandsResult,
+    blanketDaysResult,
   ] = await Promise.all([
     getOrCreateUserSettings(supabase),
     ensureWeekPlanForWeekStart(supabase, weekStart),
@@ -184,6 +205,9 @@ export async function fetchHomeHubSnapshot(
     getFeaturedWipProject(supabase),
     fetchLibrarySnapshot(supabase),
     fetchCurrentlyWatching(supabase),
+    getLittleArtifactForDate(supabase, todayDate),
+    listTemperatureBlanketBands(supabase),
+    listTemperatureBlanketDays(supabase),
   ]);
 
   if (settingsResult.error) return { data: null, error: settingsResult.error };
@@ -200,6 +224,9 @@ export async function fetchHomeHubSnapshot(
   if (featuredWipResult.error) return { data: null, error: featuredWipResult.error };
   if (libraryResult.error) return { data: null, error: libraryResult.error };
   if (watchingResult.error) return { data: null, error: watchingResult.error };
+  if (littleArtifactResult.error) return { data: null, error: littleArtifactResult.error };
+  if (blanketBandsResult.error) return { data: null, error: blanketBandsResult.error };
+  if (blanketDaysResult.error) return { data: null, error: blanketDaysResult.error };
 
   if (!settingsResult.data || !planResult.data || !tidyResult.data) {
     return {
@@ -235,6 +262,20 @@ export async function fetchHomeHubSnapshot(
     ? await resolveKnittingCoverUrl(supabase, knittingPattern.cover_path)
     : null;
   const gratitudeEntries = gratitudeResult.data ?? [];
+  const blanketDays = blanketDaysResult.data ?? [];
+  const blanketBands = blanketBandsResult.data ?? [];
+  const latestBlanketDay =
+    blanketDays.find((day) => day.day_date === todayDate) ??
+    [...blanketDays].reverse().find((day) => day.day_date <= todayDate) ??
+    null;
+  const todayBlanket = latestBlanketDay
+    ? {
+        day: latestBlanketDay,
+        band:
+          matchTemperatureBlanketBand(latestBlanketDay.temp_f, blanketBands) ??
+          null,
+      }
+    : null;
   const gratitudeMemoryPool = buildGratitudeMemoryPool(gratitudeEntries, {
     excludeEntryDate: todayDate,
   });
@@ -247,6 +288,8 @@ export async function fetchHomeHubSnapshot(
   return {
     data: {
       todayDate,
+      todayArtifact: littleArtifactResult.data,
+      todayBlanket,
       currentPeriod,
       settings: settingsResult.data,
       plan: planResult.data,
