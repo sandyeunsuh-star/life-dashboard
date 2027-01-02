@@ -178,6 +178,41 @@ export async function fetchDecemberMagicSnapshot(
   };
 }
 
+export async function listDecemberMagicYears(supabase: SupabaseClient) {
+  const { user, error: authError } = await requireAuthUser(supabase);
+  if (authError || !user) return { data: null, error: authError };
+
+  const [traditionsResult, reflectionsResult] = await Promise.all([
+    supabase
+      .from("december_magic_traditions")
+      .select("year")
+      .eq("user_id", user.id),
+    supabase
+      .from("december_magic_reflections")
+      .select("year")
+      .eq("user_id", user.id),
+  ]);
+
+  if (traditionsResult.error) {
+    logSupabaseError("listDecemberMagicYears traditions", traditionsResult.error);
+    return { data: null, error: traditionsResult.error };
+  }
+  if (reflectionsResult.error) {
+    logSupabaseError("listDecemberMagicYears reflections", reflectionsResult.error);
+    return { data: null, error: reflectionsResult.error };
+  }
+
+  const years = [
+    ...(traditionsResult.data ?? []).map((row) => Number(row.year)),
+    ...(reflectionsResult.data ?? []).map((row) => Number(row.year)),
+  ];
+
+  return {
+    data: [...new Set(years.filter(Number.isInteger))].sort((a, b) => a - b),
+    error: null,
+  };
+}
+
 export async function upsertDecemberMagicReflection(
   supabase: SupabaseClient,
   input: UpsertDecemberMagicReflectionInput,

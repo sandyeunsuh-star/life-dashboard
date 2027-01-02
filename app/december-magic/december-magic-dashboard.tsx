@@ -145,6 +145,7 @@ function PhotoFrame({
 
 export function DecemberMagicDashboard({
   year: initialYear,
+  yearOptions,
   initialSelectedDay,
   initialTraditions,
   initialEntries,
@@ -152,6 +153,7 @@ export function DecemberMagicDashboard({
   initialReflection,
 }: {
   year: number;
+  yearOptions: number[];
   initialSelectedDay: number;
   initialTraditions: DecemberMagicTraditionRow[];
   initialEntries: DecemberMagicEntryRow[];
@@ -163,7 +165,6 @@ export function DecemberMagicDashboard({
   const [year, setYear] = useState(initialYear);
   const [reflection, setReflection] = useState(initialReflection);
   const [switchingYear, setSwitchingYear] = useState(false);
-  const yearOptions = [initialYear, initialYear + 1];
   const [traditions, setTraditions] = useState(initialTraditions);
   const [entries, setEntries] = useState(initialEntries);
   const [movies, setMovies] = useState(initialMovies);
